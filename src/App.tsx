@@ -1,0 +1,272 @@
+import { useMemo, useState } from 'react';
+import type { CalEvent, Status, Task, View } from './lib/types';
+import { useTasks } from './lib/store';
+import { useGoogle } from './lib/useGoogle';
+import { dayGroups, eventDay, type Row } from './lib/logic';
+import { addDays, daysBetween, fromISODate, longDate, shortDate, toISODate, todayISO } from './lib/dates';
+import { Board, Pill } from './components/Board';
+import { QuickAdd } from './components/QuickAdd';
+import { EventDetail, TaskDetail } from './components/Detail';
+import { configuredClientId, type MailItem } from './lib/google';
+
+const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
+  { id: 'jour', label: 'Ma journée', icon: <path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h18v8H3z" /> },
+  { id: 'taches', label: 'Toutes les tâches', icon: <><path d="M9 11l2 2 4-4" /><rect x="3" y="4" width="18" height="16" rx="3" /></> },
+  { id: 'agenda', label: 'Agenda', icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></> },
+  { id: 'reglages', label: 'Réglages', icon: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></> },
+];
+
+function Icon({ children }: { children: React.ReactNode }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+function MailBoard({ mails }: { mails: MailItem[] }) {
+  return (
+    <section className="board" style={{ ['--group' as string]: 'var(--c-late)' }}>
+      <h2 className="board-title">
+        <span className="board-title-static">Emails à relancer</span>
+        <span className="board-count">{mails.length} email{mails.length > 1 ? 's' : ''}</span>
+      </h2>
+      <div className="board-table">
+        {mails.length === 0 && <p className="board-empty">Aucun email important en attente.</p>}
+        {mails.map((m) => {
+          const days = daysBetween(m.date.slice(0, 10), todayISO());
+          return (
+            <a className="board-row mail-row" key={m.threadId} href={m.link} target="_blank" rel="noreferrer">
+              <span className="cell-title">
+                <span className="t">{m.subject}</span>
+                <span className="s">{m.from} · {m.kind === 'a_repondre' ? 'reçu' : 'envoyé'} il y a {days} jour{days > 1 ? 's' : ''}</span>
+              </span>
+              <span className="cell-pill"><Pill tone={m.kind === 'a_repondre' ? 'mail' : 'wait'} label={m.kind === 'a_repondre' ? 'À répondre' : 'En attente'} /></span>
+              <span className="cell col-wide">{shortDate(m.date.slice(0, 10))}</span>
+              <span className="cell col-wide prio-none">–</span>
+              <span className="cell col-wide muted">Gmail</span>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function Summary({ rows }: { rows: Row[] }) {
+  const tones = { done: 0, progress: 0, late: 0, event: 0, todo: 0 };
+  for (const r of rows) {
+    if (r.kind === 'event') tones.event++;
+    else if (r.task.status === 'fait') tones.done++;
+    else if (r.task.status === 'en_cours') tones.progress++;
+    else tones.todo++;
+  }
+  const total = rows.length || 1;
+  const parts = [
+    ['done', tones.done, 'fait'],
+    ['progress', tones.progress, 'en cours'],
+    ['event', tones.event, 'RDV'],
+    ['todo', tones.todo, 'à faire'],
+  ] as const;
+  return (
+    <div className="summary">
+      <div className="summary-bar" aria-hidden="true">
+        {parts.map(([k, n]) => n > 0 && <span key={k} className={`tone-${k}`} style={{ flex: n / total }} />)}
+      </div>
+      <p className="muted">
+        Aujourd'hui : {parts.filter(([, n]) => n > 0).map(([, n, l]) => `${n} ${l}`).join(' · ') || 'rien de prévu'}
+      </p>
+    </div>
+  );
+}
+
+export default function App() {
+  const { tasks, upsert, remove, removeSamples, mergeGoogleTasks } = useTasks();
+  const g = useGoogle(mergeGoogleTasks);
+  const [view, setView] = useState<View>('jour');
+  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
+  const [openEvent, setOpenEvent] = useState<CalEvent | null>(null);
+  const [showDone, setShowDone] = useState(false);
+  const [clientId, setClientId] = useState(configuredClientId());
+
+  const openTask = tasks.find((t) => t.id === openTaskId) || null;
+  const categories = useMemo(() => [...new Set(tasks.map((t) => t.category).filter(Boolean))].sort(), [tasks]);
+  const groups = useMemo(() => dayGroups(tasks, g.events), [tasks, g.events]);
+  const hasSamples = tasks.some((t) => t.sample);
+
+  const setStatus = (t: Task, s: Status) => upsert({ ...t, status: s });
+  const add = (t: Task) => upsert(t);
+  const boardProps = { onOpenTask: (t: Task) => setOpenTaskId(t.id), onOpenEvent: setOpenEvent, onStatus: setStatus };
+
+  const header = (title: string, sub: string) => (
+    <header className="page-head">
+      <div>
+        <p className="muted">{sub}</p>
+        <h1>{title}</h1>
+      </div>
+      <div className="row-gap">
+        {g.connected ? (
+          <button type="button" className="btn" onClick={() => void g.sync()} disabled={g.syncing}>
+            {g.syncing ? 'Synchronisation…' : 'Synchroniser'}
+          </button>
+        ) : (
+          <button type="button" className="btn" onClick={() => setView('reglages')}>Connecter Google</button>
+        )}
+      </div>
+    </header>
+  );
+
+  let content: React.ReactNode;
+  if (view === 'jour') {
+    const todayGroup = groups.find((x) => x.id === 'jour')!;
+    content = (
+      <>
+        {header('Ma journée', longDate(new Date()))}
+        <QuickAdd onAdd={add} />
+        <Summary rows={todayGroup.rows} />
+        {hasSamples && (
+          <p className="banner">
+            Ce sont des tâches d'exemple pour découvrir l'app.{' '}
+            <button type="button" className="link-btn" onClick={removeSamples}>Les effacer</button>
+          </p>
+        )}
+        {g.error && <p className="banner banner-error" role="alert">{g.error}</p>}
+        {groups
+          .filter((x) => x.rows.length > 0 || x.id === 'jour')
+          .map((x) => (
+            <Board key={x.id} title={x.title} color={x.color} rows={x.rows} {...boardProps} empty="Rien de prévu aujourd'hui. Ajoute une tâche ci-dessus." />
+          ))}
+        {g.connected && <MailBoard mails={g.mails} />}
+        {g.connected && g.files.length > 0 && (
+          <section className="files">
+            <h2>Documents récents (Drive)</h2>
+            <ul>
+              {g.files.map((f) => (
+                <li key={f.id}>
+                  <a href={f.webViewLink} target="_blank" rel="noreferrer">
+                    {f.iconLink && <img src={f.iconLink} alt="" width="16" height="16" />}
+                    <span>{f.name}</span>
+                    <span className="muted">{shortDate(f.modifiedTime.slice(0, 10))}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </>
+    );
+  } else if (view === 'taches') {
+    const visible = tasks.filter((t) => showDone || t.status !== 'fait');
+    const byCat = new Map<string, Task[]>();
+    for (const t of visible) {
+      const k = t.category || 'Sans catégorie';
+      byCat.set(k, [...(byCat.get(k) || []), t]);
+    }
+    const palette = ['var(--c-event)', 'var(--c-week)', 'var(--c-long)', 'var(--c-done)', 'var(--c-late)', 'var(--c-muted)'];
+    content = (
+      <>
+        {header('Toutes les tâches', `${tasks.filter((t) => t.status !== 'fait').length} à faire`)}
+        <QuickAdd onAdd={add} />
+        <label className="toggle">
+          <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Afficher les tâches terminées
+        </label>
+        {[...byCat.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([cat, ts], i) => (
+            <Board
+              key={cat}
+              title={cat}
+              color={palette[i % palette.length]}
+              rows={ts
+                .sort((a, b) => (a.date || a.deadline || '9').localeCompare(b.date || b.deadline || '9'))
+                .map((task) => ({ kind: 'task' as const, task }))}
+              {...boardProps}
+            />
+          ))}
+        {visible.length === 0 && <p className="board-empty">Aucune tâche. Ajoute la première ci-dessus.</p>}
+      </>
+    );
+  } else if (view === 'agenda') {
+    const days = Array.from({ length: 14 }, (_, i) => toISODate(addDays(new Date(), i)));
+    content = (
+      <>
+        {header('Agenda', '14 prochains jours')}
+        {!g.connected && <p className="banner">Connecte Google Agenda dans les Réglages pour voir tes rendez-vous ici.</p>}
+        {days.map((d, i) => {
+          const rows: Row[] = [
+            ...g.events.filter((e) => eventDay(e) === d).map((event) => ({ kind: 'event' as const, event })),
+            ...tasks.filter((t) => t.date === d || t.deadline === d).map((task) => ({ kind: 'task' as const, task })),
+          ];
+          if (rows.length === 0 && i > 0) return null;
+          return <Board key={d} title={longDate(fromISODate(d))} color={i === 0 ? 'var(--c-event)' : 'var(--c-week)'} rows={rows} {...boardProps} empty="Journée libre." />;
+        })}
+      </>
+    );
+  } else {
+    content = (
+      <>
+        {header('Réglages', 'Connexions et données')}
+        <section className="card">
+          <h2>Compte Google</h2>
+          <p>
+            Dayboost lit ton <strong>Agenda</strong>, tes <strong>Google Tasks</strong>, tes <strong>emails Gmail</strong> (pour repérer ceux qui attendent une
+            réponse) et la liste de tes <strong>documents Drive</strong> récents. Rien n'est modifié ni envoyé chez Google, et tout reste dans ce navigateur.
+          </p>
+          {g.connected ? (
+            <div className="row-gap">
+              <span className="chip ok">Connecté</span>
+              {g.lastSync && <span className="muted">Dernière synchro : {new Date(g.lastSync).toLocaleString('fr-FR')}</span>}
+              <button type="button" className="btn" onClick={() => void g.sync()} disabled={g.syncing}>{g.syncing ? 'Synchronisation…' : 'Synchroniser maintenant'}</button>
+              <button type="button" className="btn btn-ghost-danger" onClick={g.disconnect}>Déconnecter</button>
+            </div>
+          ) : (
+            <button type="button" className="btn btn-primary" onClick={() => void g.connect()} disabled={!clientId || g.syncing}>
+              Se connecter avec Google
+            </button>
+          )}
+          {g.error && <p className="banner banner-error" role="alert">{g.error}</p>}
+        </section>
+        <section className="card">
+          <h2><label htmlFor="client-id">Identifiant Google (Client ID)</label></h2>
+          <p className="muted">À créer une seule fois dans Google Cloud Console. Je t'envoie la marche à suivre.</p>
+          <form
+            className="row-gap"
+            onSubmit={(e) => {
+              e.preventDefault();
+              localStorage.setItem('dayboost.clientId', clientId.trim());
+              window.location.reload();
+            }}
+          >
+            <input id="client-id" className="grow" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="xxxx.apps.googleusercontent.com" />
+            <button type="submit" className="btn">Enregistrer</button>
+          </form>
+        </section>
+        <section className="card">
+          <h2>Données</h2>
+          <p className="muted">{tasks.length} tâches enregistrées sur cet appareil.</p>
+          {hasSamples && <button type="button" className="btn" onClick={removeSamples}>Effacer les tâches d'exemple</button>}
+        </section>
+      </>
+    );
+  }
+
+  return (
+    <div className="app">
+      <nav className="sidebar" aria-label="Navigation principale">
+        <p className="brand">
+          <span className="brand-mark" aria-hidden="true" />
+          Dayboost
+        </p>
+        {NAV.map((n) => (
+          <button key={n.id} type="button" className={`nav-item ${view === n.id ? 'active' : ''}`} aria-current={view === n.id ? 'page' : undefined} onClick={() => setView(n.id)}>
+            <Icon>{n.icon}</Icon>
+            <span>{n.label}</span>
+          </button>
+        ))}
+      </nav>
+      <main className="main">{content}</main>
+      {openTask && <TaskDetail task={openTask} categories={categories} onSave={upsert} onDelete={remove} onClose={() => setOpenTaskId(null)} />}
+      {openEvent && <EventDetail event={openEvent} onClose={() => setOpenEvent(null)} onCreateTask={(t) => { upsert(t); setOpenTaskId(t.id); }} />}
+    </div>
+  );
+}

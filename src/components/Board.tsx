@@ -1,0 +1,144 @@
+import { useEffect, useState } from 'react';
+import type { CalEvent, Status, Task } from '../lib/types';
+import { PRIORITY_LABEL, STATUS_LABEL, labelOf, progress, toneOf, type Row, type Tone } from '../lib/logic';
+import { shortDate, timeOf } from '../lib/dates';
+
+export function Pill({ tone, label }: { tone: Tone; label: string }) {
+  return <span className={`pill tone-${tone}`}>{label}</span>;
+}
+
+function StatusCell({ task, onStatus }: { task: Task; onStatus: (s: Status) => void }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    document.addEventListener('click', close);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('click', close);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  return (
+    <div className="status-cell">
+      <button
+        type="button"
+        className={`pill pill-btn tone-${toneOf(task)}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Statut : ${labelOf(task)}. Changer`}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((o) => !o);
+        }}
+      >
+        {labelOf(task)}
+      </button>
+      {open && (
+        <div className="status-menu" role="menu" onClick={(e) => e.stopPropagation()}>
+          {(Object.keys(STATUS_LABEL) as Status[]).map((s) => (
+            <button
+              key={s}
+              type="button"
+              role="menuitem"
+              className={`pill tone-${s === 'fait' ? 'done' : s === 'en_cours' ? 'progress' : s === 'bloque' ? 'blocked' : 'todo'}`}
+              onClick={() => {
+                onStatus(s);
+                setOpen(false);
+              }}
+            >
+              {STATUS_LABEL[s]}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function taskSub(t: Task) {
+  const parts: string[] = [];
+  if (t.time) parts.push(t.time);
+  const p = progress(t);
+  if (p.total) parts.push(`${p.done}/${p.total} étapes`);
+  if (t.category) parts.push(t.category);
+  if (t.source) parts.push('Google Tasks');
+  return parts.join(' · ');
+}
+
+export function Board({
+  title,
+  color,
+  rows,
+  onOpenTask,
+  onOpenEvent,
+  onStatus,
+  empty,
+}: {
+  title: string;
+  color: string;
+  rows: Row[];
+  onOpenTask: (t: Task) => void;
+  onOpenEvent: (e: CalEvent) => void;
+  onStatus: (t: Task, s: Status) => void;
+  empty?: string;
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+  return (
+    <section className="board" style={{ ['--group' as string]: color }}>
+      <h2 className="board-title">
+        <button type="button" onClick={() => setCollapsed((c) => !c)} aria-expanded={!collapsed}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true" style={{ transform: collapsed ? 'rotate(-90deg)' : undefined }}>
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+          {title}
+        </button>
+        <span className="board-count">{rows.length} élément{rows.length > 1 ? 's' : ''}</span>
+      </h2>
+      {!collapsed && (
+        <div className="board-table" role="table" aria-label={title}>
+          <div className="board-row board-head" role="row">
+            <span role="columnheader">Élément</span>
+            <span role="columnheader">Statut</span>
+            <span role="columnheader" className="col-wide">Échéance</span>
+            <span role="columnheader" className="col-wide">Priorité</span>
+            <span role="columnheader" className="col-wide">Catégorie</span>
+          </div>
+          {rows.length === 0 && <p className="board-empty">{empty || 'Rien ici pour le moment.'}</p>}
+          {rows.map((r) =>
+            r.kind === 'event' ? (
+              <div className="board-row clickable" role="row" key={'e' + r.event.id} onClick={() => onOpenEvent(r.event)}>
+                <button type="button" className="cell-title" role="cell" onClick={() => onOpenEvent(r.event)}>
+                  <span className="t">{r.event.title}</span>
+                  <span className="s">
+                    {r.event.allDay ? 'Toute la journée' : `${timeOf(r.event.start)} – ${timeOf(r.event.end)}`} · Agenda
+                  </span>
+                </button>
+                <span role="cell" className="cell-pill"><Pill tone="event" label="RDV" /></span>
+                <span role="cell" className="cell col-wide">{shortDate(r.event.start.slice(0, 10))}</span>
+                <span role="cell" className="cell col-wide prio-none">–</span>
+                <span role="cell" className="cell col-wide muted">Agenda</span>
+              </div>
+            ) : (
+              <div className="board-row clickable" role="row" key={r.task.id} onClick={() => onOpenTask(r.task)}>
+                <button type="button" className="cell-title" role="cell" onClick={() => onOpenTask(r.task)}>
+                  <span className={`t ${r.task.status === 'fait' ? 'done' : ''}`}>{r.task.title}</span>
+                  <span className="s">{taskSub(r.task)}</span>
+                </button>
+                <span role="cell" className="cell-pill">
+                  <StatusCell task={r.task} onStatus={(s) => onStatus(r.task, s)} />
+                </span>
+                <span role="cell" className="cell col-wide">{shortDate(r.task.deadline || r.task.date) || '–'}</span>
+                <span role="cell" className={`cell col-wide prio-${r.task.priority || 'none'}`}>
+                  {r.task.priority ? PRIORITY_LABEL[r.task.priority] : '–'}
+                </span>
+                <span role="cell" className="cell col-wide muted">{r.task.category || '–'}</span>
+              </div>
+            ),
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
