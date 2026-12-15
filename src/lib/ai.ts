@@ -22,16 +22,27 @@ export interface Verdict {
   reason: string;
 }
 
+class AiBusy extends Error {}
+
 async function call<T>(key: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${BASE}/${path}`, {
-    method: body ? 'POST' : 'GET',
-    headers: { 'x-goog-api-key': key, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (res.status === 400 || res.status === 403) throw new Error("La clé IA n'est pas acceptée par Google. Vérifie-la dans Réglages.");
-  if (res.status === 429) throw new Error("Limite gratuite de l'IA atteinte pour le moment, réessaie plus tard.");
-  if (!res.ok) throw new Error(`L'IA a répondu ${res.status}`);
-  return res.json() as Promise<T>;
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(`${BASE}/${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { 'x-goog-api-key': key, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.ok) return res.json() as Promise<T>;
+    if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error("La clé IA n'est pas acceptée par Google. Vérifie-la dans Réglages.");
+    // 429 (trop d'appels) ou 500/503 (Gemini surchargé) : on attend un peu et on réessaie.
+    if ([429, 500, 502, 503, 504].includes(res.status)) {
+      if (attempt < 3) {
+        await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
+        continue;
+      }
+      throw new AiBusy(`L'IA est occupée (${res.status})`);
+    }
+    throw new Error(`L'IA a répondu ${res.status}`);
+  }
 }
 
 /** Choisit le modèle « Flash » le plus récent disponible pour cette clé (les noms changent souvent). */
@@ -57,7 +68,7 @@ export async function pickModel(key: string): Promise<string> {
   });
   const name = ok[0]?.name;
   if (!name) throw new Error("Aucun modèle Gemini disponible avec cette clé.");
-  localStorage.setItem(MODEL_KEY, JSON.stringify({ name, at: Date.now() }));
+  localStorage.setItem(MODEL_KEY, JSON.stringify({ name, at: Date.now(), others: ok.slice(1, 3).map((m) => m.name) }));
   return name;
 }
 
@@ -76,6 +87,7 @@ export async function triage(mails: MailItem[], token: string): Promise<Record<s
   const todo = mails.filter((m) => m.kind === 'a_repondre' && !known[m.id]).slice(0, 20);
   if (todo.length === 0) return known;
   const model = await pickModel(key);
+  const others = (JSON.parse(localStorage.getItem(MODEL_KEY) || '{}') as { others?: string[] }).others || [];
   const input = await Promise.all(
     todo.map(async (m) => ({
       id: m.id,
@@ -84,10 +96,22 @@ export async function triage(mails: MailItem[], token: string): Promise<Record<s
       texte: await fetchMessageText(token, m.id).catch(() => m.snippet),
     })),
   );
-  const res = await call<{ candidates?: { content?: { parts?: { text?: string }[] } }[] }>(key, `${model}:generateContent`, {
+  type Res = { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  const body = {
     contents: [{ role: 'user', parts: [{ text: `${PROMPT}\n\nEmails :\n${JSON.stringify(input)}` }] }],
     generationConfig: { responseMimeType: 'application/json', temperature: 0 },
-  });
+  };
+  // Si le modèle principal est surchargé, on essaie un autre modèle Flash ; sinon on réessaiera à la prochaine synchro, sans bloquer la liste.
+  let res: Res | null = null;
+  for (const m of [model, ...others]) {
+    try {
+      res = await call<Res>(key, `${m}:generateContent`, body);
+      break;
+    } catch (e) {
+      if (!(e instanceof AiBusy)) throw e;
+    }
+  }
+  if (!res) return known;
   const text = res.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '[]';
   let out: { id: string; verdict: string; reason?: string }[] = [];
   try {

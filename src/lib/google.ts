@@ -119,12 +119,18 @@ export function signOut() {
 
 // Google limite le nombre d'appels simultanés (Gmail répond 403 « rateLimitExceeded » au-delà) :
 // on en fait au plus 6 à la fois, et on réessaie après une courte pause si Google demande de ralentir.
-const MAX_PARALLEL = 6;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const MAX_PARALLEL = 4;
+const MIN_GAP_MS = 50; // au plus ~20 appels par seconde, sous la limite Gmail
+let lastStart = 0;
 let running = 0;
 const waiting: (() => void)[] = [];
 async function slot<T>(fn: () => Promise<T>): Promise<T> {
   if (running >= MAX_PARALLEL) await new Promise<void>((r) => waiting.push(r));
   running++;
+  const wait = lastStart + MIN_GAP_MS - Date.now();
+  lastStart = Math.max(Date.now(), lastStart + MIN_GAP_MS);
+  if (wait > 0) await sleep(wait);
   try {
     return await fn();
   } finally {
@@ -132,8 +138,6 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
     waiting.shift()?.();
   }
 }
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 async function api<T>(token: string, url: string, init?: { method: string; body: unknown }): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const res = await slot(() =>
@@ -152,8 +156,9 @@ async function api<T>(token: string, url: string, init?: { method: string; body:
     const reason = err?.error?.errors?.[0]?.reason || '';
     const message = err?.error?.message || '';
     const tooFast = res.status === 429 || /rateLimit|quota|concurrent/i.test(reason + ' ' + message);
-    if (tooFast && attempt < 4) {
-      await sleep(800 * 2 ** attempt + Math.random() * 400);
+    if (tooFast && attempt < 6) {
+      const after = Number(res.headers.get('Retry-After')) * 1000;
+      await sleep(after || 1500 * 2 ** attempt + Math.random() * 500);
       continue;
     }
     if (res.status === 403 && /insufficient|scope/i.test(reason + ' ' + message))
@@ -257,6 +262,47 @@ interface GMsg {
   payload: { headers: { name: string; value: string }[] };
 }
 
+// Un email ne change pas : on garde ses en-têtes pour ne pas les redemander à chaque synchro.
+const MSG_CACHE = 'dayboost.cache.gmailMessages';
+const msgCache: Record<string, GMsg> = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(MSG_CACHE) || '{}');
+  } catch {
+    return {};
+  }
+})();
+function saveMsgCache() {
+  const keys = Object.keys(msgCache);
+  for (const k of keys.slice(0, Math.max(0, keys.length - 600))) delete msgCache[k];
+  try {
+    localStorage.setItem(MSG_CACHE, JSON.stringify(msgCache));
+  } catch {
+    /* stockage plein : tant pis pour le cache */
+  }
+}
+async function getMeta(token: string, id: string, headers: string[]): Promise<GMsg> {
+  const key = `${id}|${headers.join(',')}`;
+  if (msgCache[key]) return msgCache[key];
+  const m = await api<GMsg>(
+    token,
+    `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&${headers.map((h) => `metadataHeaders=${h}`).join('&')}`,
+  );
+  msgCache[key] = m;
+  return m;
+}
+
+// Une conversation ne change que si son historyId change.
+const threadCache: Record<string, GMsg[]> = {};
+async function getThread(token: string, id: string, historyId: string, headers: string[]): Promise<GMsg[]> {
+  const key = `${id}|${historyId}`;
+  if (threadCache[key]) return threadCache[key];
+  const th = await api<{ messages?: GMsg[] }>(
+    token,
+    `https://gmail.googleapis.com/gmail/v1/users/me/threads/${id}?format=metadata&${headers.map((h) => `metadataHeaders=${h}`).join('&')}`,
+  );
+  return (threadCache[key] = th.messages || []);
+}
+
 const header = (m: GMsg, name: string) => m.payload.headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value || '';
 const cleanFrom = (v: string) => v.replace(/<.*>/, '').replace(/"/g, '').trim() || v;
 
@@ -285,13 +331,13 @@ export async function fetchMailFollowUps(token: string): Promise<MailItem[]> {
     { q: 'in:inbox newer_than:14d -category:promotions -category:social -category:updates -category:forums', max: 30 },
     { q: 'in:sent newer_than:14d', max: 25 },
   ];
-  const threadIds = new Set<string>();
+  const threadIds = new Map<string, string>();
   for (const { q, max } of queries) {
-    const res = await api<{ threads?: { id: string }[] }>(
+    const res = await api<{ threads?: { id: string; historyId: string }[] }>(
       token,
       `https://gmail.googleapis.com/gmail/v1/users/me/threads?${new URLSearchParams({ q, maxResults: String(max) })}`,
     );
-    for (const t of res.threads || []) threadIds.add(t.id);
+    for (const t of res.threads || []) threadIds.set(t.id, t.historyId);
   }
 
   // Tu as déjà écrit à cette personne ? (gardé en mémoire pour ne pas redemander à chaque synchro)
@@ -310,12 +356,8 @@ export async function fetchMailFollowUps(token: string): Promise<MailItem[]> {
   const items: MailItem[] = [];
   const now = Date.now();
   await Promise.all(
-    [...threadIds].map(async (id) => {
-      const th = await api<{ messages: GMsg[] }>(
-        token,
-        `https://gmail.googleapis.com/gmail/v1/users/me/threads/${id}?format=metadata&${headers.map((h) => `metadataHeaders=${h}`).join('&')}`,
-      );
-      const msgs = th.messages || [];
+    [...threadIds].map(async ([id, historyId]) => {
+      const msgs = await getThread(token, id, historyId, headers);
       const last = msgs[msgs.length - 1];
       if (!last) return;
       const from = emailOf(header(last, 'From'));
@@ -365,10 +407,7 @@ export async function fetchMailSuggestions(token: string): Promise<Suggestion[]>
   const out: Suggestion[] = [];
   await Promise.all(
     (res.messages || []).map(async ({ id }) => {
-      const m = await api<GMsg>(
-        token,
-        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`,
-      );
+      const m = await getMeta(token, id, ['From', 'Subject']);
       const subject = header(m, 'Subject') || '(sans objet)';
       const snippet = decodeEntities(m.snippet || '');
       const found = detect(subject, snippet, new Date(Number(m.internalDate)));
@@ -386,6 +425,7 @@ export async function fetchMailSuggestions(token: string): Promise<Suggestion[]>
       });
     }),
   );
+  saveMsgCache();
   return out;
 }
 
@@ -400,10 +440,7 @@ export async function fetchStarred(token: string): Promise<MailItem[]> {
   );
   const items = await Promise.all(
     (res.messages || []).map(async ({ id }) => {
-      const m = await api<GMsg>(
-        token,
-        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`,
-      );
+      const m = await getMeta(token, id, ['From', 'Subject']);
       return {
         id: m.id,
         threadId: m.threadId,
@@ -417,6 +454,7 @@ export async function fetchStarred(token: string): Promise<MailItem[]> {
     }),
   );
   // Une ligne par conversation, la plus récente.
+  saveMsgCache();
   const byThread = new Map<string, MailItem>();
   for (const it of items.sort((a, b) => b.date.localeCompare(a.date))) if (!byThread.has(it.threadId)) byThread.set(it.threadId, it);
   return [...byThread.values()];
