@@ -36,6 +36,8 @@ declare global {
           initTokenClient: (cfg: {
             client_id: string;
             scope: string;
+            login_hint?: string;
+            include_granted_scopes?: boolean;
             callback: (r: TokenResponse) => void;
             error_callback?: (e: { type: string; message?: string }) => void;
           }) => TokenClient;
@@ -48,6 +50,7 @@ declare global {
 }
 
 const TOKEN_KEY = 'dayboost.google.token';
+const EMAIL_KEY = 'dayboost.google.email';
 
 export function configuredClientId(): string {
   return localStorage.getItem('dayboost.clientId') || window.DAYBOOST_CONFIG?.googleClientId || '';
@@ -58,7 +61,7 @@ export const GMAIL_MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
 
 export function hasScope(scope: string): boolean {
   try {
-    const raw = sessionStorage.getItem(TOKEN_KEY);
+    const raw = localStorage.getItem(TOKEN_KEY);
     return !!raw && ((JSON.parse(raw) as { scope?: string }).scope || '').split(' ').includes(scope);
   } catch {
     return false;
@@ -67,7 +70,7 @@ export function hasScope(scope: string): boolean {
 
 export function storedToken(): string | null {
   try {
-    const raw = sessionStorage.getItem(TOKEN_KEY);
+    const raw = localStorage.getItem(TOKEN_KEY);
     if (!raw) return null;
     const { token, exp } = JSON.parse(raw) as { token: string; exp: number };
     return Date.now() < exp - 60_000 ? token : null;
@@ -97,9 +100,12 @@ export async function signIn(silent = false, extraScopes: string[] = []): Promis
     const client = window.google!.accounts.oauth2.initTokenClient({
       client_id: clientId,
       scope: [...SCOPES, ...extraScopes].join(' '),
+      // Ton adresse, pour que Google ne te redemande pas de choisir ton compte à chaque renouvellement.
+      login_hint: localStorage.getItem(EMAIL_KEY) || undefined,
+      include_granted_scopes: true,
       callback: (r) => {
         if (r.error || !r.access_token) return reject(new Error(r.error_description || r.error || 'Connexion refusée'));
-        sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ token: r.access_token, exp: Date.now() + (r.expires_in ?? 3600) * 1000, scope: r.scope || '' }));
+        localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: r.access_token, exp: Date.now() + (r.expires_in ?? 3600) * 1000, scope: r.scope || '' }));
         localStorage.setItem('dayboost.google.connected', '1');
         resolve(r.access_token);
       },
@@ -111,7 +117,7 @@ export async function signIn(silent = false, extraScopes: string[] = []): Promis
 
 export function signOut() {
   const t = storedToken();
-  sessionStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem('dayboost.google.connected');
   if (t && window.google) window.google.accounts.oauth2.revoke(t);
 }
@@ -147,7 +153,7 @@ async function api<T>(token: string, url: string, init?: { method: string; body:
       }),
     );
     if (res.status === 401) {
-      sessionStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(TOKEN_KEY);
       throw new Error('Session Google expirée : reconnecte-toi.');
     }
     if (res.ok) return res.json() as Promise<T>;
@@ -328,6 +334,7 @@ function isAutomatic(m: GMsg) {
  */
 export async function fetchMailFollowUps(token: string): Promise<MailItem[]> {
   const me = (await api<{ emailAddress: string }>(token, 'https://gmail.googleapis.com/gmail/v1/users/me/profile')).emailAddress.toLowerCase();
+  localStorage.setItem(EMAIL_KEY, me);
   const queries = [
     { q: 'in:inbox newer_than:14d -category:promotions -category:social -category:updates -category:forums', max: 30 },
     { q: 'in:sent newer_than:14d', max: 25 },

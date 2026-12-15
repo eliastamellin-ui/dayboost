@@ -374,8 +374,14 @@ export default function App() {
   // la première fois que tu touches l'écran, DayBoost le renouvelle tout seul puis resynchronise.
   useEffect(() => {
     if (!g.connected) return;
+    // Une seule tentative automatique toutes les 30 minutes : si la fenêtre Google est fermée ou refusée,
+    // on ne la réaffiche pas à chaque clic (un bandeau « Reconnecter » prend le relais).
     const onTouch = () => {
-      if (!storedToken()) void g.sync();
+      if (storedToken()) return;
+      const last = Number(localStorage.getItem('dayboost.google.autoRenewAt') || 0);
+      if (Date.now() - last < 30 * 60 * 1000) return;
+      localStorage.setItem('dayboost.google.autoRenewAt', String(Date.now()));
+      void g.sync();
     };
     window.addEventListener('pointerdown', onTouch, true);
     return () => window.removeEventListener('pointerdown', onTouch, true);
@@ -496,6 +502,12 @@ export default function App() {
           <p className="banner">
             Ce sont des tâches d'exemple pour découvrir l'app.{' '}
             <button type="button" className="link-btn" onClick={removeSamples}>Les effacer</button>
+          </p>
+        )}
+        {g.connected && !storedToken() && !g.syncing && (
+          <p className="banner">
+            Ta connexion Google a expiré (elle dure 1 heure).{' '}
+            <button type="button" className="link-btn" onClick={() => void g.sync()}>Reconnecter</button>
           </p>
         )}
         {g.error && <p className="banner banner-error" role="alert">{g.error}</p>}
