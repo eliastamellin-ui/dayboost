@@ -436,7 +436,7 @@ const decodeEntities = (s: string) =>
 export async function fetchStarred(token: string): Promise<MailItem[]> {
   const res = await api<{ messages?: { id: string }[] }>(
     token,
-    `https://gmail.googleapis.com/gmail/v1/users/me/messages?${new URLSearchParams({ q: 'is:starred', maxResults: '30' })}`,
+    `https://gmail.googleapis.com/gmail/v1/users/me/messages?${new URLSearchParams({ q: 'is:starred newer_than:1y', maxResults: '30' })}`,
   );
   const items = await Promise.all(
     (res.messages || []).map(async ({ id }) => {

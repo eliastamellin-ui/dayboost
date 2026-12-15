@@ -271,7 +271,11 @@ export default function App() {
   const [hiddenMails, setHiddenMails] = useLocalState<string[]>('dayboost.mails.hidden', []);
   const [mailError, setMailError] = useState<string | null>(null);
   const followUps = useMemo(() => g.mails.filter((m) => !hiddenMails.includes(`${m.threadId}:${m.id}`)), [g.mails, hiddenMails]);
-  const starredShown = useMemo(() => g.starred.filter((m) => !hiddenMails.includes(`${m.threadId}:${m.id}`)), [g.starred, hiddenMails]);
+  // Étoilés de plus d'un an : masqués (l'étoile reste dans Gmail).
+  const starredShown = useMemo(() => {
+    const limit = toISODate(addDays(new Date(), -365));
+    return g.starred.filter((m) => m.date.slice(0, 10) >= limit && !hiddenMails.includes(`${m.threadId}:${m.id}`));
+  }, [g.starred, hiddenMails]);
   const archiveMail = async (m: MailItem, labels: string[] = ['INBOX']) => {
     setMailError(null);
     setHiddenMails((h) => [...h.slice(-500), `${m.threadId}:${m.id}`]);
