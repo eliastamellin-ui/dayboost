@@ -4,17 +4,18 @@ import { newTask, useLocalState, useTasks } from './lib/store';
 import { calendarTemplateUrl, type Suggestion } from './lib/suggest';
 import { useGoogle } from './lib/useGoogle';
 import { dayGroups, dayProgress, eventDay, type Row } from './lib/logic';
-import { addDays, daysBetween, fromISODate, longDate, shortDate, toISODate, todayISO } from './lib/dates';
+import { addDays, daysBetween, fromISODate, longDate, shortDate, timeOf, toISODate, todayISO } from './lib/dates';
 import { Board, Pill } from './components/Board';
 import { QuickAdd } from './components/QuickAdd';
 import { EventDetail, TaskDetail } from './components/Detail';
 import { Planner } from './components/Planner';
+import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, testKey, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
 import { GMAIL_MODIFY, archiveThread, configuredClientId, hasScope, signIn, storedToken, type MailItem } from './lib/google';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
-  { id: 'jour', label: 'Ma journée', icon: <path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h18v8H3z" /> },
+  { id: 'jour', label: 'Ma journée', icon: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></> },
   { id: 'taches', label: 'Toutes les tâches', icon: <><path d="M9 11l2 2 4-4" /><rect x="3" y="4" width="18" height="16" rx="3" /></> },
   { id: 'agenda', label: 'Agenda', icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></> },
   { id: 'reglages', label: 'Réglages', icon: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></> },
@@ -34,7 +35,7 @@ function MailBoard({ mails, verdicts, onArchive }: { mails: MailItem[]; verdicts
   const infoCount = mails.filter(isInfo).length;
   const shown = showInfo ? mails : mails.filter((m) => !isInfo(m));
   return (
-    <section className="board" style={{ ['--group' as string]: 'var(--c-late)' }}>
+    <section className="board" id="emails-a-relancer" style={{ ['--group' as string]: 'var(--c-late)' }}>
       <h2 className="board-title">
         <span className="board-title-static">Emails à relancer</span>
         <span className="board-count">{shown.length} email{shown.length > 1 ? 's' : ''}</span>
@@ -173,55 +174,63 @@ function StarredBoard({
   );
 }
 
-/** Barre du jour : suit le planning (étapes cochées au prorata, « fait pour aujourd'hui » compte comme fait). */
-function PlanSummary({ tasks }: { tasks: Task[] }) {
+/** En-tête du jour : anneau de progression (le cercle du logo), prochain rendez-vous, emails à relancer. */
+function DayHero({ planTasks, todayRows, nextEvent, mailCount }: { planTasks: Task[]; todayRows: Row[]; nextEvent?: CalEvent; mailCount: number }) {
   const today = todayISO();
-  const total = tasks.length;
-  const score = tasks.reduce((n, t) => n + dayProgress(t, today), 0);
-  const done = tasks.filter((t) => dayProgress(t, today) === 1).length;
-  const partial = tasks.filter((t) => {
-    const p = dayProgress(t, today);
-    return p > 0 && p < 1;
-  }).length;
-  const pct = Math.round((score / total) * 100);
-  return (
-    <div className="summary">
-      <div className="summary-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Avancement du planning du jour">
-        <span className="tone-done" style={{ flex: score }} />
-        {total - score > 0 && <span className="tone-todo" style={{ flex: total - score }} />}
-      </div>
-      <p className="muted">
-        Planning du jour : <strong>{pct} %</strong> · {done} fait{done > 1 ? 's' : ''} sur {total}
-        {partial > 0 ? ` · ${partial} commencé${partial > 1 ? 's' : ''}` : ''}
-      </p>
-    </div>
-  );
-}
-
-function Summary({ rows }: { rows: Row[] }) {
-  const tones = { done: 0, progress: 0, late: 0, event: 0, todo: 0 };
-  for (const r of rows) {
-    if (r.kind === 'event') tones.event++;
-    else if (r.task.status === 'fait') tones.done++;
-    else if (r.task.status === 'en_cours') tones.progress++;
-    else tones.todo++;
+  let pct: number;
+  let title: string;
+  let text: string;
+  if (planTasks.length) {
+    const total = planTasks.length;
+    const score = planTasks.reduce((n, t) => n + dayProgress(t, today), 0);
+    const done = planTasks.filter((t) => dayProgress(t, today) === 1).length;
+    pct = Math.round((score / total) * 100);
+    const left = total - done;
+    title = left === 0 ? 'Planning bouclé, bravo !' : pct > 0 ? 'Ta journée avance' : 'C\'est parti';
+    text = `${done} faite${done > 1 ? 's' : ''} sur ${total} dans ton planning.${left > 0 ? ` Encore ${left} et c'est bouclé.` : ''}`;
+  } else {
+    const ts = todayRows.flatMap((r) => (r.kind === 'task' ? [r.task] : []));
+    const done = ts.filter((t) => t.status === 'fait').length;
+    pct = ts.length ? Math.round((done / ts.length) * 100) : 0;
+    title = ts.length ? 'Aujourd\'hui' : 'Journée libre';
+    text = ts.length ? `${done} terminée${done > 1 ? 's' : ''} sur ${ts.length}. Choisis tes tâches du jour avec le soleil.` : 'Rien de prévu. Ajoute une tâche ou choisis-en pour ton planning.';
   }
-  const total = rows.length || 1;
-  const parts = [
-    ['done', tones.done, 'terminé'],
-    ['progress', tones.progress, 'en cours'],
-    ['event', tones.event, 'RDV'],
-    ['todo', tones.todo, 'à faire'],
-  ] as const;
+  const mins = nextEvent ? Math.round((new Date(nextEvent.start).getTime() - Date.now()) / 60000) : 0;
+  const inTime = mins < 60 ? `dans ${Math.max(mins, 1)} min` : `dans ${Math.floor(mins / 60)} h${mins % 60 ? String(mins % 60).padStart(2, '0') : ''}`;
   return (
-    <div className="summary">
-      <div className="summary-bar" aria-hidden="true">
-        {parts.map(([k, n]) => n > 0 && <span key={k} className={`tone-${k}`} style={{ flex: n / total }} />)}
+    <section className="hero" aria-label="Résumé du jour">
+      <div className="hero-card hero-day">
+        <div className={`ring ${pct >= 100 ? 'full' : ''}`} style={{ ['--pct' as string]: `${pct}%` }} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Avancement de la journée">
+          <span>{pct}%</span>
+        </div>
+        <div>
+          <h2>{title}</h2>
+          <p>{text}</p>
+        </div>
       </div>
-      <p className="muted">
-        Aujourd'hui : {parts.filter(([, n]) => n > 0).map(([, n, l]) => `${n} ${l}`).join(' · ') || 'rien de prévu'}
-      </p>
-    </div>
+      {nextEvent && (
+        <div className="hero-card hero-event">
+          <div className="kicker-row">
+            <span className="hero-kicker">Prochain rendez-vous</span>
+            <span className="hero-kicker muted">{inTime}</span>
+          </div>
+          <div className="when">
+            <div style={{ minWidth: 0 }}>
+              <div className="time">{timeOf(nextEvent.start)}</div>
+              <div className="what">{nextEvent.title}</div>
+              <p className="muted small">{nextEvent.location || nextEvent.calendar}</p>
+            </div>
+          </div>
+        </div>
+      )}
+      {mailCount > 0 && (
+        <div className="hero-card hero-mail">
+          <span className="hero-kicker">Emails à relancer</span>
+          <span className="big">{mailCount}</span>
+          <a href="#emails-a-relancer">Voir les emails</a>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -322,6 +331,10 @@ export default function App() {
   // Si un nouveau message arrive dans la conversation, elle peut revenir.
   const [hiddenMails, setHiddenMails] = useLocalState<string[]>('dayboost.mails.hidden', []);
   const [mailError, setMailError] = useState<string | null>(null);
+  // Prochain rendez-vous d'aujourd'hui (recalculé à chaque affichage pour ne pas garder un rendez-vous passé)
+  const nextEvent = g.events
+    .filter((e) => !e.allDay && e.start.slice(0, 10) === todayISO() && new Date(e.start).getTime() > Date.now())
+    .sort((a, b) => a.start.localeCompare(b.start))[0];
   const followUps = useMemo(() => g.mails.filter((m) => !hiddenMails.includes(`${m.threadId}:${m.id}`)), [g.mails, hiddenMails]);
   // Étoilés de plus d'un an : masqués (l'étoile reste dans Gmail).
   const starredShown = useMemo(() => {
@@ -491,13 +504,14 @@ export default function App() {
     const planGroup = groups.find((x) => x.id === 'planning')!;
     content = (
       <>
-        {header('Ma journée', longDate(new Date()))}
+        {header(new Date().getHours() >= 18 ? 'Bonsoir' : 'Bonjour', longDate(new Date()))}
         <QuickAdd onAdd={add} />
-        {planGroup.rows.length > 0 ? (
-          <PlanSummary tasks={planGroup.rows.flatMap((r) => (r.kind === 'task' ? [r.task] : []))} />
-        ) : (
-          <Summary rows={todayGroup.rows} />
-        )}
+        <DayHero
+          planTasks={planGroup.rows.flatMap((r) => (r.kind === 'task' ? [r.task] : []))}
+          todayRows={todayGroup.rows}
+          nextEvent={nextEvent}
+          mailCount={g.connected ? followUps.length : 0}
+        />
         {hasSamples && (
           <p className="banner">
             Ce sont des tâches d'exemple pour découvrir l'app.{' '}
@@ -729,6 +743,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <IconDefs />
       <nav className="sidebar" aria-label="Navigation principale">
         <p className="brand">
           <img className="brand-mark" src="./logo-mark.png" alt="" width="28" height="28" />

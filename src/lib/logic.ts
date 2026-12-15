@@ -140,7 +140,7 @@ export function dayGroups(tasks: Task[], events: CalEvent[], today = todayISO())
 
   const asRows = (ts: Task[]) => ts.map((task) => ({ kind: 'task' as const, task }));
   return [
-    { id: 'planning', title: 'Mon planning du jour', color: 'var(--primary)', rows: asRows(planned) },
+    { id: 'planning', title: 'Mon planning du jour', color: 'var(--logo-sun)', rows: asRows(planned) },
     { id: 'retard', title: 'En retard', color: 'var(--c-late)', rows: asRows(late) },
     { id: 'jour', title: "Aujourd'hui", color: 'var(--c-event)', rows: todayRows },
     { id: 'semaine', title: 'Cette semaine', color: 'var(--c-week)', rows: weekRows },

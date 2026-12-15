@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { CalEvent, Status, Task } from '../lib/types';
 import { PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSince, progress, statusTone, toneOf, type Row, type Tone } from '../lib/logic';
 import { shortDate, timeOf, todayISO } from '../lib/dates';
+import { TaskIcon, taskIconId } from './TaskIcon';
 
 export function Pill({ tone, label }: { tone: Tone; label: string }) {
   return <span className={`pill tone-${tone}`}>{label}</span>;
@@ -152,9 +153,12 @@ export function Board({
                 <span role="cell" className="cell-check" />
                 <span role="cell" className="cell-sun" />
                 <button type="button" className="cell-title" role="cell" onClick={() => onOpenEvent(r.event)}>
-                  <span className="t">{r.event.title}</span>
-                  <span className="s">
-                    {r.event.allDay ? 'Toute la journée' : `${timeOf(r.event.start)} – ${timeOf(r.event.end)}`} · Agenda
+                  <TaskIcon id="agenda" />
+                  <span className="txt">
+                    <span className="t">{r.event.title}</span>
+                    <span className="s">
+                      {r.event.allDay ? 'Toute la journée' : `${timeOf(r.event.start)} – ${timeOf(r.event.end)}`} · Agenda
+                    </span>
                   </span>
                 </button>
                 <span role="cell" className="cell-pill"><Pill tone="event" label="RDV" /></span>
@@ -190,8 +194,11 @@ export function Board({
                   ) : null}
                 </span>
                 <button type="button" className="cell-title" role="cell" onClick={() => onOpenTask(r.task)}>
-                  <span className={`t ${r.task.status === 'fait' ? 'done' : ''} ${dayCol && r.task.dayDone === today ? 'day-done' : ''}`}>{r.task.title}</span>
-                  <span className="s">{taskSub(r.task)}</span>
+                  <TaskIcon id={taskIconId(r.task)} />
+                  <span className="txt">
+                    <span className={`t ${r.task.status === 'fait' ? 'done' : ''} ${dayCol && r.task.dayDone === today ? 'day-done' : ''}`}>{r.task.title}</span>
+                    <span className="s">{taskSub(r.task)}</span>
+                  </span>
                 </button>
                 {dayCol && (
                   <span role="cell" className="cell-day" onClick={(e) => e.stopPropagation()}>

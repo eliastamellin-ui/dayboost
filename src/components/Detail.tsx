@@ -5,6 +5,8 @@ import { PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateStep
 import { longDate, fromISODate, shortDate, timeOf, todayISO } from '../lib/dates';
 import { newTask, uid } from '../lib/store';
 import { Pill } from './Board';
+import { IconGlyph, taskIconId } from './TaskIcon';
+import { ICON_LABEL, ICON_PATHS, type IconId } from '../lib/icons';
 import { linksFromText, mailLinkOf, pickLinks, threadIdOf } from '../lib/links';
 import { fetchThreadLinks, storedToken } from '../lib/google';
 
@@ -116,12 +118,28 @@ export function TaskDetail({
     setAddingLink(false);
   };
   const nextPreview = t.repeat ? nextOccurrence(t) : null;
+  const [pickIcon, setPickIcon] = useState(false);
 
   return (
     <Drawer title={`Tâche : ${t.title}`} onClose={onClose}>
       <div className="detail">
-        <label className="sr-only" htmlFor="d-title">Titre</label>
-        <textarea id="d-title" className="detail-title" rows={1} value={t.title} onChange={(e) => update({ title: e.target.value })} />
+        <div className="detail-head">
+          <button type="button" className="task-icon icon-pick" onClick={() => setPickIcon((v) => !v)} aria-expanded={pickIcon} aria-label="Changer l'icône de la tâche" title="Changer l'icône">
+            <IconGlyph id={taskIconId(t)} size={24} />
+          </button>
+          <label className="sr-only" htmlFor="d-title">Titre</label>
+          <textarea id="d-title" className="detail-title" rows={1} value={t.title} onChange={(e) => update({ title: e.target.value })} />
+        </div>
+        {pickIcon && (
+          <div className="icon-grid" role="group" aria-label="Icône de la tâche">
+            <button type="button" className={`icon-auto ${!t.icon ? 'on' : ''}`} aria-pressed={!t.icon} onClick={() => { update({ icon: undefined }); setPickIcon(false); }}>Auto</button>
+            {(Object.keys(ICON_PATHS) as IconId[]).map((id) => (
+              <button key={id} type="button" className={`task-icon ${t.icon === id ? 'on' : ''}`} aria-pressed={t.icon === id} title={ICON_LABEL[id]} aria-label={ICON_LABEL[id]} onClick={() => { update({ icon: id }); setPickIcon(false); }}>
+                <IconGlyph id={id} />
+              </button>
+            ))}
+          </div>
+        )}
         <div className="detail-badges">
           <Pill tone={toneOf(t)} label={labelOf(t)} />
           {isLate(t) && <Pill tone="late" label="En retard" />}

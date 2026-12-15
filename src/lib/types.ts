@@ -1,3 +1,5 @@
+import type { IconId } from './icons';
+
 export type Status = 'a_faire' | 'en_cours' | 'bloque' | 'fait';
 export type Priority = 'haute' | 'moyenne' | 'basse' | null;
 
@@ -33,6 +35,8 @@ export interface Task {
   repeat?: Repeat;
   /** Id de la tâche suivante déjà créée (évite d'en créer deux) */
   nextId?: string;
+  /** Icône choisie à la main (sinon choisie d'après le titre et la catégorie) */
+  icon?: IconId;
   /** Jour où la tâche est dans « Mon planning du jour » (YYYY-MM-DD) */
   focus?: string;
   /** Jour où tu as marqué la tâche « fait pour aujourd'hui » (YYYY-MM-DD) */
