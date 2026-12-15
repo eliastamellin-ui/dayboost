@@ -95,6 +95,15 @@ export function dayGroups(tasks: Task[], events: CalEvent[], today = todayISO())
       return t;
     });
 
+  // Ce que tu as choisi de travailler aujourd'hui passe avant tout le reste (même terminé, pour voir ta progression).
+  const PRIO = { haute: 0, moyenne: 1, basse: 2 } as Record<string, number>;
+  const planned = take((t) => t.focus === today).sort(
+    (a, b) =>
+      Number(a.status === 'fait') - Number(b.status === 'fait') ||
+      (a.time || '99').localeCompare(b.time || '99') ||
+      (PRIO[a.priority ?? ''] ?? 3) - (PRIO[b.priority ?? ''] ?? 3),
+  );
+
   const late = take(
     (t) => (t.status !== 'fait' && !!t.date && t.date < today) || (isLate(t, today) && !isLongTerm(t, today)),
   );
@@ -118,15 +127,16 @@ export function dayGroups(tasks: Task[], events: CalEvent[], today = todayISO())
     return da === db ? sortKey(a).localeCompare(sortKey(b)) : da.localeCompare(db);
   });
 
-  const long = take((t) => t.status !== 'fait' && !!t.deadline);
+  const long = take((t) => t.status !== 'fait' && (!!t.deadline || (!!t.date && daysBetween(today, t.date) > 7)));
   const undated = take((t) => t.status !== 'fait' && !t.date && !t.deadline);
 
   const asRows = (ts: Task[]) => ts.map((task) => ({ kind: 'task' as const, task }));
   return [
+    { id: 'planning', title: 'Mon planning du jour', color: 'var(--primary)', rows: asRows(planned) },
     { id: 'retard', title: 'En retard', color: 'var(--c-late)', rows: asRows(late) },
     { id: 'jour', title: "Aujourd'hui", color: 'var(--c-event)', rows: todayRows },
     { id: 'semaine', title: 'Cette semaine', color: 'var(--c-week)', rows: weekRows },
-    { id: 'long', title: 'Long terme', color: 'var(--c-long)', rows: asRows(long.sort((a, b) => a.deadline!.localeCompare(b.deadline!))) },
+    { id: 'long', title: 'Long terme', color: 'var(--c-long)', rows: asRows(long.sort((a, b) => (a.deadline || a.date!).localeCompare(b.deadline || b.date!))) },
     { id: 'sans', title: 'Sans date', color: 'var(--c-muted)', rows: asRows(undated) },
   ];
 }

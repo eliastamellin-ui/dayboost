@@ -8,6 +8,7 @@ import { addDays, daysBetween, fromISODate, longDate, shortDate, toISODate, toda
 import { Board, Pill } from './components/Board';
 import { QuickAdd } from './components/QuickAdd';
 import { EventDetail, TaskDetail } from './components/Detail';
+import { Planner } from './components/Planner';
 import { configuredClientId, type MailItem } from './lib/google';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
@@ -100,6 +101,44 @@ function SuggestionBoard({ items, onTask, onDone }: { items: Suggestion[]; onTas
   );
 }
 
+function StarredBoard({ mails, tasks, onTask, onOpen }: { mails: MailItem[]; tasks: Task[]; onTask: (m: MailItem) => void; onOpen: (t: Task) => void }) {
+  return (
+    <section className="board" style={{ ['--group' as string]: 'var(--c-progress)' }}>
+      <h2 className="board-title">
+        <span className="board-title-static">Emails à suivre</span>
+        <span className="board-count">{mails.length} email{mails.length > 1 ? 's' : ''} étoilé{mails.length > 1 ? 's' : ''}</span>
+      </h2>
+      <div className="board-table">
+        {mails.length === 0 && <p className="board-empty">Mets une étoile sur un email dans Gmail pour le retrouver ici.</p>}
+        {mails.map((m) => {
+          const task = tasks.find((t) => t.mail?.threadId === m.threadId);
+          const days = daysBetween(m.date.slice(0, 10), todayISO());
+          return (
+            <div className="board-row suggest-row" key={m.threadId}>
+              <a className="cell-title" href={m.link} target="_blank" rel="noreferrer" title="Ouvrir l'email dans Gmail">
+                <span className="t">{m.subject}</span>
+                <span className="s">De {m.from} · {days === 0 ? "reçu aujourd'hui" : `reçu il y a ${days} jour${days > 1 ? 's' : ''}`}</span>
+              </a>
+              <span className="cell-pill">
+                {task ? <Pill tone={task.status === 'fait' ? 'done' : 'progress'} label={task.status === 'fait' ? 'Tâche faite' : 'En tâche'} /> : <Pill tone="wait" label="À suivre" />}
+              </span>
+              <span className="cell suggest-when">{shortDate(m.date.slice(0, 10))}</span>
+              <span className="cell suggest-actions">
+                {task ? (
+                  <button type="button" className="btn btn-sm" onClick={() => onOpen(task)}>Voir la tâche</button>
+                ) : (
+                  <button type="button" className="btn btn-sm btn-primary" onClick={() => onTask(m)}>En faire une tâche</button>
+                )}
+                <a className="btn btn-sm" href={m.link} target="_blank" rel="noreferrer">Ouvrir l'email</a>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function Summary({ rows }: { rows: Row[] }) {
   const tones = { done: 0, progress: 0, late: 0, event: 0, todo: 0 };
   for (const r of rows) {
@@ -128,12 +167,13 @@ function Summary({ rows }: { rows: Row[] }) {
 }
 
 export default function App() {
-  const { tasks, upsert, remove, removeMany, removeSamples, mergeGoogleTasks } = useTasks();
+  const { tasks, upsert, patchMany, remove, removeMany, removeSamples, mergeGoogleTasks } = useTasks();
   const g = useGoogle(mergeGoogleTasks);
   const [view, setView] = useState<View>('jour');
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const [openEvent, setOpenEvent] = useState<CalEvent | null>(null);
   const [showDone, setShowDone] = useState(false);
+  const [planning, setPlanning] = useState(false);
   const [clientId, setClientId] = useState(configuredClientId());
 
   const openTask = tasks.find((t) => t.id === openTaskId) || null;
@@ -150,6 +190,16 @@ export default function App() {
       .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
   }, [g.suggestions, handled]);
   const markHandled = (s: Suggestion) => setHandled((h) => [...h.slice(-300), s.id]);
+  const starredToTask = (m: MailItem) => {
+    const t = newTask({
+      title: m.subject.replace(/^((re|tr|fwd?|fw)\s*:\s*)+/i, '').trim() || m.subject,
+      category: 'Email',
+      mail: { threadId: m.threadId, link: m.link, from: m.from },
+      notes: `Email de ${m.from} :\n« ${m.snippet} »`,
+    });
+    upsert(t);
+    setOpenTaskId(t.id);
+  };
   const suggestionToTask = (s: Suggestion) => {
     const t = newTask({
       title: s.title,
@@ -183,6 +233,21 @@ export default function App() {
   const clearSelection = () => {
     setSelected(new Set());
     setConfirmDelete(false);
+  };
+  // Planning du jour : la tâche a focus = aujourd'hui.
+  const savePlanning = (ids: Set<string>) => {
+    const today = todayISO();
+    const patches = new Map<string, Partial<Task>>();
+    for (const t of tasks) {
+      if (ids.has(t.id) && t.focus !== today) patches.set(t.id, { focus: today });
+      else if (!ids.has(t.id) && t.focus === today) patches.set(t.id, { focus: undefined });
+    }
+    if (patches.size) patchMany(patches);
+  };
+  const planSelected = () => {
+    const today = todayISO();
+    patchMany(new Map([...selected].map((id) => [id, { focus: today }])));
+    clearSelection();
   };
   const deleteSelected = () => {
     removeMany([...selected]);
@@ -219,11 +284,12 @@ export default function App() {
   let content: React.ReactNode;
   if (view === 'jour') {
     const todayGroup = groups.find((x) => x.id === 'jour')!;
+    const planGroup = groups.find((x) => x.id === 'planning')!;
     content = (
       <>
         {header('Ma journée', longDate(new Date()))}
         <QuickAdd onAdd={add} />
-        <Summary rows={todayGroup.rows} />
+        <Summary rows={[...planGroup.rows, ...todayGroup.rows]} />
         {hasSamples && (
           <p className="banner">
             Ce sont des tâches d'exemple pour découvrir l'app.{' '}
@@ -232,10 +298,25 @@ export default function App() {
         )}
         {g.error && <p className="banner banner-error" role="alert">{g.error}</p>}
         {groups
-          .filter((x) => x.rows.length > 0 || x.id === 'jour')
+          .filter((x) => x.rows.length > 0 || x.id === 'jour' || x.id === 'planning')
           .map((x) => (
-            <Board key={x.id} title={x.title} color={x.color} rows={x.rows} {...boardProps} empty="Rien de prévu aujourd'hui. Ajoute une tâche ci-dessus." />
+            <Board
+              key={x.id}
+              title={x.title}
+              color={x.color}
+              rows={x.rows}
+              {...boardProps}
+              empty={x.id === 'planning' ? 'Choisis les sujets sur lesquels tu travailles aujourd\'hui.' : "Rien de prévu aujourd'hui. Ajoute une tâche ci-dessus."}
+              action={
+                x.id === 'planning' ? (
+                  <button type="button" className="btn btn-sm btn-primary board-action" onClick={() => setPlanning(true)}>
+                    {x.rows.length ? 'Modifier mon planning' : 'Choisir mes tâches'}
+                  </button>
+                ) : undefined
+              }
+            />
           ))}
+        {g.connected && <StarredBoard mails={g.starred} tasks={tasks} onTask={starredToTask} onOpen={(t) => setOpenTaskId(t.id)} />}
         {g.connected && <SuggestionBoard items={suggestions} onTask={suggestionToTask} onDone={markHandled} />}
         {g.connected && <MailBoard mails={g.mails} />}
         {g.connected && g.files.length > 0 && (
@@ -377,12 +458,14 @@ export default function App() {
             </>
           ) : (
             <>
+              <button type="button" className="btn btn-sm btn-primary" onClick={planSelected}>Ajouter à mon planning</button>
               <button type="button" className="btn btn-sm btn-danger" onClick={() => setConfirmDelete(true)}>Supprimer</button>
               <button type="button" className="btn btn-sm" onClick={clearSelection}>Annuler</button>
             </>
           )}
         </div>
       )}
+      {planning && <Planner tasks={tasks} onSave={savePlanning} onClose={() => setPlanning(false)} />}
       {openTask && <TaskDetail task={openTask} categories={categories} onSave={upsert} onDelete={remove} onClose={() => setOpenTaskId(null)} />}
       {openEvent && <EventDetail event={openEvent} onClose={() => setOpenEvent(null)} onCreateTask={(t) => { upsert(t); setOpenTaskId(t.id); }} />}
     </div>

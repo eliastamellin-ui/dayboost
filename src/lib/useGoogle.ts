@@ -6,6 +6,7 @@ import {
   fetchGoogleTasks,
   fetchMailFollowUps,
   fetchMailSuggestions,
+  fetchStarred,
   fetchRecentFiles,
   signIn,
   signOut,
@@ -26,6 +27,7 @@ export interface GoogleState {
   mails: MailItem[];
   files: DriveFile[];
   suggestions: Suggestion[];
+  starred: MailItem[];
   connect: () => Promise<void>;
   sync: () => Promise<void>;
   disconnect: () => void;
@@ -37,6 +39,7 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
   const [mails, setMails] = useLocalState<MailItem[]>('dayboost.cache.mails', []);
   const [files, setFiles] = useLocalState<DriveFile[]>('dayboost.cache.files', []);
   const [suggestions, setSuggestions] = useLocalState<Suggestion[]>('dayboost.cache.suggestions', []);
+  const [starred, setStarred] = useLocalState<MailItem[]>('dayboost.cache.starred', []);
   const [lastSync, setLastSync] = useLocalState<string | null>('dayboost.lastSync', null);
   const [connected, setConnected] = useState(() => localStorage.getItem('dayboost.google.connected') === '1');
   const [syncing, setSyncing] = useState(false);
@@ -59,12 +62,13 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
         run('Google Tasks', () => fetchGoogleTasks(token), (t) => mergeGoogleTasks(t)),
         run('Gmail', () => fetchMailFollowUps(token), setMails),
         run('Gmail (propositions)', () => fetchMailSuggestions(token), setSuggestions),
+        run('Gmail (étoilés)', () => fetchStarred(token), setStarred),
         run('Drive', () => fetchRecentFiles(token), setFiles),
       ]);
       setLastSync(new Date().toISOString());
       setError(errors.length ? errors.join(' · ') : null);
     },
-    [mergeGoogleTasks, setEvents, setMails, setFiles, setSuggestions, setLastSync],
+    [mergeGoogleTasks, setEvents, setMails, setFiles, setSuggestions, setStarred, setLastSync],
   );
 
   const sync = useCallback(async () => {
@@ -104,7 +108,8 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     setMails([]);
     setFiles([]);
     setSuggestions([]);
-  }, [setEvents, setMails, setFiles, setSuggestions]);
+    setStarred([]);
+  }, [setEvents, setMails, setFiles, setSuggestions, setStarred]);
 
   // Au lancement, synchronise si une session Google est encore valide, puis toutes les 15 min.
   useEffect(() => {
@@ -115,5 +120,5 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
-  return { connected, configured: !!configuredClientId(), syncing, lastSync, error, events, mails, files, suggestions, connect, sync, disconnect };
+  return { connected, configured: !!configuredClientId(), syncing, lastSync, error, events, mails, files, suggestions, starred, connect, sync, disconnect };
 }

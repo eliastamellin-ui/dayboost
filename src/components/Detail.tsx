@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CalEvent, Priority, Repeat, Status, Task, TaskLink } from '../lib/types';
 import { REPEAT_CHOICES, REPEAT_LABEL, nextOccurrence } from '../lib/repeat';
 import { PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSteps, progress, toneOf } from '../lib/logic';
-import { longDate, fromISODate, shortDate, timeOf } from '../lib/dates';
+import { longDate, fromISODate, shortDate, timeOf, todayISO } from '../lib/dates';
 import { newTask, uid } from '../lib/store';
 import { Pill } from './Board';
 import { linksFromText, mailLinkOf, pickLinks, threadIdOf } from '../lib/links';
@@ -14,7 +14,7 @@ const ExtIcon = () => (
   </svg>
 );
 
-function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', onKey);
@@ -125,6 +125,16 @@ export function TaskDetail({
         <div className="detail-badges">
           <Pill tone={toneOf(t)} label={labelOf(t)} />
           {isLate(t) && <Pill tone="late" label="En retard" />}
+          {t.status !== 'fait' && (
+            <button
+              type="button"
+              className={`btn btn-sm ${t.focus === todayISO() ? 'btn-primary' : ''}`}
+              onClick={() => update({ focus: t.focus === todayISO() ? undefined : todayISO() })}
+              aria-pressed={t.focus === todayISO()}
+            >
+              {t.focus === todayISO() ? '✓ Dans mon planning du jour' : '+ Planning du jour'}
+            </button>
+          )}
           {t.repeat && <span className="chip">↻ {REPEAT_LABEL[t.repeat]}</span>}
           {t.source && <span className="chip">Importée de Google Tasks · {t.source.listTitle}</span>}
         </div>

@@ -77,6 +77,7 @@ export function Board({
   onOpenEvent,
   onStatus,
   empty,
+  action,
   selected,
   onSelect,
 }: {
@@ -87,6 +88,7 @@ export function Board({
   onOpenEvent: (e: CalEvent) => void;
   onStatus: (t: Task, s: Status) => void;
   empty?: string;
+  action?: React.ReactNode;
   selected: Set<string>;
   onSelect: (ids: string[], on: boolean) => void;
 }) {
@@ -104,6 +106,7 @@ export function Board({
           {title}
         </button>
         <span className="board-count">{rows.length} élément{rows.length > 1 ? 's' : ''}</span>
+        {action}
       </h2>
       {!collapsed && (
         <div className="board-table" role="table" aria-label={title}>

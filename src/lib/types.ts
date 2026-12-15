@@ -33,6 +33,8 @@ export interface Task {
   repeat?: Repeat;
   /** Id de la tâche suivante déjà créée (évite d'en créer deux) */
   nextId?: string;
+  /** Jour où la tâche est dans « Mon planning du jour » (YYYY-MM-DD) */
+  focus?: string;
 }
 
 export type Repeat = 'jour' | 'semaine' | '2semaines' | 'mois' | '3mois' | '6mois' | 'an';

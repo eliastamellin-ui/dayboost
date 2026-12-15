@@ -148,7 +148,13 @@ export function useTasks() {
     return added;
   }, []);
 
-  return { tasks, upsert, remove, removeMany, removeSamples, mergeGoogleTasks };
+  /** Modifie plusieurs tâches d'un coup (ex. : planning du jour). */
+  const patchMany = useCallback((patches: Map<string, Partial<Task>>) => {
+    const now = new Date().toISOString();
+    setTasks((all) => all.map((x) => (patches.has(x.id) ? { ...x, ...patches.get(x.id), updatedAt: now } : x)));
+  }, []);
+
+  return { tasks, upsert, patchMany, remove, removeMany, removeSamples, mergeGoogleTasks };
 }
 
 export function useLocalState<T>(key: string, initial: T) {

@@ -197,7 +197,7 @@ export interface MailItem {
   subject: string;
   snippet: string;
   date: string; // ISO
-  kind: 'a_repondre' | 'en_attente';
+  kind: 'a_repondre' | 'en_attente' | 'suivi';
   link: string;
 }
 
@@ -307,6 +307,36 @@ export async function fetchMailSuggestions(token: string): Promise<Suggestion[]>
 
 const decodeEntities = (s: string) =>
   s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+/** Emails étoilés dans Gmail : ceux que tu veux suivre. */
+export async function fetchStarred(token: string): Promise<MailItem[]> {
+  const res = await api<{ messages?: { id: string }[] }>(
+    token,
+    `https://gmail.googleapis.com/gmail/v1/users/me/messages?${new URLSearchParams({ q: 'is:starred', maxResults: '30' })}`,
+  );
+  const items = await Promise.all(
+    (res.messages || []).map(async ({ id }) => {
+      const m = await api<GMsg>(
+        token,
+        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`,
+      );
+      return {
+        id: m.id,
+        threadId: m.threadId,
+        from: cleanFrom(header(m, 'From')),
+        subject: header(m, 'Subject') || '(sans objet)',
+        snippet: decodeEntities(m.snippet || ''),
+        date: new Date(Number(m.internalDate)).toISOString(),
+        kind: 'suivi' as const,
+        link: `https://mail.google.com/mail/u/0/#all/${m.threadId}`,
+      };
+    }),
+  );
+  // Une ligne par conversation, la plus récente.
+  const byThread = new Map<string, MailItem>();
+  for (const it of items.sort((a, b) => b.date.localeCompare(a.date))) if (!byThread.has(it.threadId)) byThread.set(it.threadId, it);
+  return [...byThread.values()];
+}
 
 interface GPart {
   mimeType?: string;
