@@ -590,8 +590,8 @@ export default function App() {
     <div className="app">
       <nav className="sidebar" aria-label="Navigation principale">
         <p className="brand">
-          <span className="brand-mark" aria-hidden="true" />
-          Dayboost
+          <img className="brand-mark" src="./logo-mark.png" alt="" width="28" height="28" />
+          DayBoost
         </p>
         {NAV.map((n) => (
           <button key={n.id} type="button" className={`nav-item ${view === n.id ? 'active' : ''}`} aria-current={view === n.id ? 'page' : undefined} onClick={() => setView(n.id)}>

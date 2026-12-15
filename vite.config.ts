@@ -8,10 +8,10 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg', 'apple-touch-icon.png', 'config.js'],
+      includeAssets: ['favicon.ico', 'favicon.png', 'logo-mark.png', 'apple-touch-icon.png', 'config.js'],
       manifest: {
-        name: 'Dayboost',
-        short_name: 'Dayboost',
+        name: 'DayBoost',
+        short_name: 'DayBoost',
         description: 'Ta journée : agenda, tâches et emails à relancer.',
         lang: 'fr',
         start_url: './',
@@ -22,7 +22,7 @@ export default defineConfig({
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

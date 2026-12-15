@@ -42,7 +42,7 @@ a { color: var(--primary); }
   padding: 24px 12px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh;
 }
 .brand { display: flex; align-items: center; gap: 10px; margin: 0 12px 20px; font-size: 19px; font-weight: 800; }
-.brand-mark { width: 26px; height: 26px; border-radius: 8px; background: conic-gradient(var(--c-done) 0 25%, var(--c-progress) 0 50%, var(--c-late) 0 75%, var(--c-event) 0); }
+.brand-mark { width: 28px; height: 28px; flex: none; }
 .nav-item {
   display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-radius: 8px;
   background: transparent; font-size: 15px; font-weight: 600; text-align: left; min-height: 44px;
