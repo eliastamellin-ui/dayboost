@@ -2,7 +2,7 @@ import { REPEAT_LABEL } from '../lib/repeat';
 import { useEffect, useState } from 'react';
 import type { CalEvent, Status, Task } from '../lib/types';
 import { PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSince, progress, statusTone, toneOf, type Row, type Tone } from '../lib/logic';
-import { shortDate, timeOf } from '../lib/dates';
+import { shortDate, timeOf, todayISO } from '../lib/dates';
 
 export function Pill({ tone, label }: { tone: Tone; label: string }) {
   return <span className={`pill tone-${tone}`}>{label}</span>;
@@ -80,6 +80,7 @@ export function Board({
   action,
   selected,
   onSelect,
+  onFocus,
 }: {
   title: string;
   color: string;
@@ -91,7 +92,9 @@ export function Board({
   action?: React.ReactNode;
   selected: Set<string>;
   onSelect: (ids: string[], on: boolean) => void;
+  onFocus: (t: Task) => void;
 }) {
+  const today = todayISO();
   const [collapsed, setCollapsed] = useState(false);
   const taskIds = rows.flatMap((r) => (r.kind === 'task' ? [r.task.id] : []));
   const allOn = taskIds.length > 0 && taskIds.every((id) => selected.has(id));
@@ -155,6 +158,23 @@ export function Board({
                     onChange={(e) => onSelect([r.task.id], e.target.checked)}
                     aria-label={`Sélectionner : ${r.task.title}`}
                   />
+                  {r.task.status !== 'fait' || r.task.focus === today ? (
+                    <button
+                      type="button"
+                      className={`sun ${r.task.focus === today ? 'on' : ''}`}
+                      aria-pressed={r.task.focus === today}
+                      title={r.task.focus === today ? 'Retirer de mon planning du jour' : 'Ajouter à mon planning du jour'}
+                      aria-label={`${r.task.focus === today ? 'Retirer de' : 'Ajouter à'} mon planning du jour : ${r.task.title}`}
+                      onClick={() => onFocus(r.task)}
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill={r.task.focus === today ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="4.5" />
+                        <path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" />
+                      </svg>
+                    </button>
+                  ) : (
+                    <span className="sun-spacer" />
+                  )}
                 </span>
                 <button type="button" className="cell-title" role="cell" onClick={() => onOpenTask(r.task)}>
                   <span className={`t ${r.task.status === 'fait' ? 'done' : ''}`}>{r.task.title}</span>

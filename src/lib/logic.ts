@@ -97,7 +97,8 @@ export function dayGroups(tasks: Task[], events: CalEvent[], today = todayISO())
 
   // Ce que tu as choisi de travailler aujourd'hui passe avant tout le reste (même terminé, pour voir ta progression).
   const PRIO = { haute: 0, moyenne: 1, basse: 2 } as Record<string, number>;
-  const planned = take((t) => t.focus === today).sort(
+  // Elles restent aussi dans leur groupe habituel (pas de take) : travailler dessus ne veut pas dire les finir.
+  const planned = tasks.filter((t) => t.focus === today).sort(
     (a, b) =>
       Number(a.status === 'fait') - Number(b.status === 'fait') ||
       (a.time || '99').localeCompare(b.time || '99') ||

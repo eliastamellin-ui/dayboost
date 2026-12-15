@@ -312,6 +312,10 @@ export default function App() {
     }
     if (patches.size) patchMany(patches);
   };
+  const toggleFocus = (t: Task) => {
+    const today = todayISO();
+    patchMany(new Map([[t.id, { focus: t.focus === today ? undefined : today }]]));
+  };
   const planSelected = () => {
     const today = todayISO();
     patchMany(new Map([...selected].map((id) => [id, { focus: today }])));
@@ -329,7 +333,7 @@ export default function App() {
   }, [selected.size, openTaskId, openEvent]);
   // Une tâche supprimée ailleurs (fiche détail) sort de la sélection.
   const selectedCount = tasks.filter((t) => selected.has(t.id)).length;
-  const boardProps = { onOpenTask: (t: Task) => setOpenTaskId(t.id), onOpenEvent: setOpenEvent, onStatus: setStatus, selected, onSelect };
+  const boardProps = { onOpenTask: (t: Task) => setOpenTaskId(t.id), onOpenEvent: setOpenEvent, onStatus: setStatus, selected, onSelect, onFocus: toggleFocus };
 
   const header = (title: string, sub: string) => (
     <header className="page-head">
@@ -378,7 +382,8 @@ export default function App() {
               action={
                 x.id === 'planning' ? (
                   <button type="button" className="btn btn-sm btn-primary board-action" onClick={() => setPlanning(true)}>
-                    {x.rows.length ? 'Modifier mon planning' : 'Choisir mes tâches'}
+                    {x.rows.length ? 'Modifier' : 'Choisir'}
+                    <span className="hide-mobile">{x.rows.length ? ' mon planning' : ' mes tâches'}</span>
                   </button>
                 ) : undefined
               }
