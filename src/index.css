@@ -189,6 +189,7 @@ a { color: var(--primary); }
 
 /* Planning du jour */
 .board-action { margin-left: auto; }
+.board-title .board-info-toggle { font-size: 13px; font-weight: 600; color: var(--ink-2); min-height: 0; padding: 0; text-decoration: underline; }
 .board-title .board-action { background: var(--primary); color: #fff; border-radius: 8px; padding: 0 12px; min-height: 34px; font-size: 13px; }
 .board-title .board-action:hover { background: var(--primary-ink); }
 .planner-search { height: 42px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 12px; font: inherit; }

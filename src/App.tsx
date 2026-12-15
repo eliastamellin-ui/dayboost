@@ -9,6 +9,7 @@ import { Board, Pill } from './components/Board';
 import { QuickAdd } from './components/QuickAdd';
 import { EventDetail, TaskDetail } from './components/Detail';
 import { Planner } from './components/Planner';
+import { aiKey, setAiKey, testKey, type Verdict } from './lib/ai';
 import { GMAIL_MODIFY, archiveThread, configuredClientId, hasScope, signIn, storedToken, type MailItem } from './lib/google';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
@@ -26,24 +27,38 @@ function Icon({ children }: { children: React.ReactNode }) {
   );
 }
 
-function MailBoard({ mails, onArchive }: { mails: MailItem[]; onArchive: (m: MailItem) => void }) {
+function MailBoard({ mails, verdicts, onArchive }: { mails: MailItem[]; verdicts: Record<string, Verdict>; onArchive: (m: MailItem) => void }) {
+  const [showInfo, setShowInfo] = useState(false);
+  const isInfo = (m: MailItem) => m.kind === 'a_repondre' && verdicts[m.id]?.verdict === 'info';
+  const infoCount = mails.filter(isInfo).length;
+  const shown = showInfo ? mails : mails.filter((m) => !isInfo(m));
   return (
     <section className="board" style={{ ['--group' as string]: 'var(--c-late)' }}>
       <h2 className="board-title">
         <span className="board-title-static">Emails à relancer</span>
-        <span className="board-count">{mails.length} email{mails.length > 1 ? 's' : ''}</span>
+        <span className="board-count">{shown.length} email{shown.length > 1 ? 's' : ''}</span>
+        {infoCount > 0 && (
+          <button type="button" className="link-btn board-info-toggle" onClick={() => setShowInfo((v) => !v)}>
+            {showInfo ? "Masquer ceux que l'IA classe « pour info »" : `+ ${infoCount} classé${infoCount > 1 ? 's' : ''} « pour info » par l'IA`}
+          </button>
+        )}
       </h2>
       <div className="board-table">
-        {mails.length === 0 && <p className="board-empty">Aucun email en attente de réponse.</p>}
-        {mails.map((m) => {
+        {shown.length === 0 && <p className="board-empty">Aucun email en attente de réponse.</p>}
+        {shown.map((m) => {
           const days = daysBetween(m.date.slice(0, 10), todayISO());
           return (
             <div className="board-row suggest-row mail-row" key={m.threadId}>
               <a className="cell-title" href={m.link} target="_blank" rel="noreferrer" title="Ouvrir l'email dans Gmail">
                 <span className="t">{m.subject}</span>
-                <span className="s">{m.from} · {m.kind === 'a_repondre' ? 'reçu' : 'envoyé'} il y a {days} jour{days > 1 ? 's' : ''}</span>
+                <span className="s">
+                  {m.from} · {m.kind === 'a_repondre' ? 'reçu' : 'envoyé'} il y a {days} jour{days > 1 ? 's' : ''}
+                  {verdicts[m.id]?.reason && m.kind === 'a_repondre' ? ` · IA : ${verdicts[m.id].reason}` : ''}
+                </span>
               </a>
-              <span className="cell-pill"><Pill tone={m.kind === 'a_repondre' ? 'mail' : 'wait'} label={m.kind === 'a_repondre' ? 'À répondre' : 'En attente'} /></span>
+              <span className="cell-pill">
+                <Pill tone={isInfo(m) ? 'todo' : m.kind === 'a_repondre' ? 'mail' : 'wait'} label={isInfo(m) ? 'Pour info' : m.kind === 'a_repondre' ? 'À répondre' : 'En attente'} />
+              </span>
               <span className="cell suggest-when">{shortDate(m.date.slice(0, 10))}</span>
               <span className="cell suggest-actions">
                 <a className="btn btn-sm btn-primary" href={m.link} target="_blank" rel="noreferrer">{m.kind === 'a_repondre' ? 'Répondre' : 'Relancer'}</a>
@@ -177,6 +192,24 @@ export default function App() {
   const [showDone, setShowDone] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [clientId, setClientId] = useState(configuredClientId());
+  const [aiInput, setAiInput] = useState('');
+  const [aiSaved, setAiSaved] = useState(() => !!aiKey());
+  const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const saveAiKey = async () => {
+    const k = aiInput.trim();
+    if (!k) return;
+    setAiStatus({ ok: true, text: 'Vérification de la clé…' });
+    try {
+      const model = await testKey(k);
+      setAiKey(k);
+      setAiSaved(true);
+      setAiInput('');
+      setAiStatus({ ok: true, text: `Clé enregistrée. Modèle utilisé : ${model}.` });
+      if (g.connected) void g.sync();
+    } catch (e) {
+      setAiStatus({ ok: false, text: (e as Error).message });
+    }
+  };
 
   const openTask = tasks.find((t) => t.id === openTaskId) || null;
   const categories = useMemo(() => [...new Set(tasks.map((t) => t.category).filter(Boolean))].sort(), [tasks]);
@@ -337,7 +370,7 @@ export default function App() {
         {g.connected && <StarredBoard mails={g.starred} tasks={tasks} onTask={starredToTask} onOpen={(t) => setOpenTaskId(t.id)} />}
         {g.connected && <SuggestionBoard items={suggestions} onTask={suggestionToTask} onDone={markHandled} />}
         {mailError && <p className="banner banner-error" role="alert">{mailError}</p>}
-        {g.connected && <MailBoard mails={followUps} onArchive={(m) => void archiveMail(m)} />}
+        {g.connected && <MailBoard mails={followUps} verdicts={g.verdicts} onArchive={(m) => void archiveMail(m)} />}
         {g.connected && g.files.length > 0 && (
           <section className="files">
             <h2>Documents récents (Drive)</h2>
@@ -411,7 +444,7 @@ export default function App() {
           <h2>Compte Google</h2>
           <p>
             Dayboost lit ton <strong>Agenda</strong>, tes <strong>Google Tasks</strong>, tes <strong>emails Gmail</strong> (pour repérer ceux qui attendent une
-            réponse) et la liste de tes <strong>documents Drive</strong> récents. Rien n'est modifié ni envoyé chez Google, et tout reste dans ce navigateur.
+            réponse) et la liste de tes <strong>documents Drive</strong> récents. Rien n'est modifié dans ton compte, sauf quand tu cliques sur « Archiver ». Tout reste dans ce navigateur.
           </p>
           {g.connected ? (
             <div className="row-gap">
@@ -441,6 +474,41 @@ export default function App() {
             <input id="client-id" className="grow" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="xxxx.apps.googleusercontent.com" />
             <button type="submit" className="btn">Enregistrer</button>
           </form>
+        </section>
+        <section className="card">
+          <h2><label htmlFor="ai-key">Clé IA (Gemini)</label></h2>
+          <p className="muted">
+            Sert à trier tes emails : ceux qui sont seulement « pour info » sortent de « À répondre ». La clé reste dans ce navigateur. Seuls
+            l'expéditeur, l'objet et l'aperçu des emails déjà filtrés sont envoyés à Gemini. Crée une clé gratuite sur{' '}
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>.
+          </p>
+          {aiSaved && (
+            <div className="row-gap">
+              <span className="chip ok">Clé enregistrée</span>
+              <button
+                type="button"
+                className="btn btn-ghost-danger"
+                onClick={() => {
+                  setAiKey('');
+                  setAiSaved(false);
+                  setAiStatus(null);
+                }}
+              >
+                Retirer la clé
+              </button>
+            </div>
+          )}
+          <form
+            className="row-gap"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveAiKey();
+            }}
+          >
+            <input id="ai-key" className="grow" type="password" autoComplete="off" value={aiInput} onChange={(e) => setAiInput(e.target.value)} placeholder={aiSaved ? 'Remplacer la clé…' : 'Colle ta clé ici (AIza…)'} />
+            <button type="submit" className="btn" disabled={!aiInput.trim()}>Enregistrer</button>
+          </form>
+          {aiStatus && <p className={aiStatus.ok ? 'muted small' : 'banner banner-error'} role="status">{aiStatus.text}</p>}
         </section>
         <section className="card">
           <h2>Données</h2>

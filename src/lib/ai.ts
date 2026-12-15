@@ -1,0 +1,105 @@
+import type { MailItem } from './google';
+
+/**
+ * Tri des emails par l'IA (Gemini, clé gratuite Google AI Studio).
+ * La clé reste dans ce navigateur. Seuls l'expéditeur, l'objet et l'aperçu des emails
+ * qui restent après le filtrage sont envoyés, et chaque email n'est classé qu'une fois.
+ */
+const KEY = 'dayboost.aiKey';
+const MODEL_KEY = 'dayboost.aiModel';
+const VERDICTS_KEY = 'dayboost.aiVerdicts';
+const BASE = 'https://generativelanguage.googleapis.com/v1beta';
+
+export const aiKey = () => localStorage.getItem(KEY) || '';
+export const setAiKey = (k: string) => {
+  if (k) localStorage.setItem(KEY, k.trim());
+  else localStorage.removeItem(KEY);
+  localStorage.removeItem(MODEL_KEY);
+};
+
+export interface Verdict {
+  verdict: 'repondre' | 'info';
+  reason: string;
+}
+
+async function call<T>(key: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${BASE}/${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'x-goog-api-key': key, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 400 || res.status === 403) throw new Error("La clé IA n'est pas acceptée par Google. Vérifie-la dans Réglages.");
+  if (res.status === 429) throw new Error("Limite gratuite de l'IA atteinte pour le moment, réessaie plus tard.");
+  if (!res.ok) throw new Error(`L'IA a répondu ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+/** Choisit le modèle « Flash » le plus récent disponible pour cette clé (les noms changent souvent). */
+export async function pickModel(key: string): Promise<string> {
+  const cached = JSON.parse(localStorage.getItem(MODEL_KEY) || 'null') as { name: string; at: number } | null;
+  if (cached && Date.now() - cached.at < 86400000) return cached.name;
+  const data = await call<{ models?: { name: string; supportedGenerationMethods?: string[] }[] }>(key, 'models?pageSize=1000');
+  const ok = (data.models || []).filter(
+    (m) => m.supportedGenerationMethods?.includes('generateContent') && /flash/.test(m.name) && !/image|tts|audio|live|embed|vision|thinking|exp/.test(m.name),
+  );
+  const version = (n: string) => Number(n.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] || 0);
+  const rank = (n: string) => [
+    n.endsWith('gemini-flash-latest') ? 1 : 0,
+    /preview/.test(n) ? 0 : 1,
+    version(n),
+    /lite/.test(n) ? 0 : 1,
+  ];
+  ok.sort((a, b) => {
+    const ra = rank(a.name);
+    const rb = rank(b.name);
+    for (let i = 0; i < ra.length; i++) if (ra[i] !== rb[i]) return rb[i] - ra[i];
+    return 0;
+  });
+  const name = ok[0]?.name;
+  if (!name) throw new Error("Aucun modèle Gemini disponible avec cette clé.");
+  localStorage.setItem(MODEL_KEY, JSON.stringify({ name, at: Date.now() }));
+  return name;
+}
+
+const PROMPT = `Tu tries les emails reçus par Elias, un particulier qui gère aussi des projets (location, travaux, assurances).
+Pour chaque email, décide :
+- "repondre" si une personne attend vraiment une réponse ou une action d'Elias (question, demande, devis à valider, rendez-vous à confirmer, document à envoyer) ;
+- "info" si c'est pour information seulement (confirmation, notification, facture déjà payée par prélèvement, publicité, accusé de réception, message automatique, remerciement sans question).
+Donne une raison très courte en français (6 mots maximum).
+Réponds uniquement en JSON : [{"id": "...", "verdict": "repondre" | "info", "reason": "..."}]`;
+
+/** Classe les emails « à répondre » pas encore vus par l'IA. Renvoie tous les verdicts connus, par id de message. */
+export async function triage(mails: MailItem[]): Promise<Record<string, Verdict>> {
+  const key = aiKey();
+  const known: Record<string, Verdict> = JSON.parse(localStorage.getItem(VERDICTS_KEY) || '{}');
+  if (!key) return known;
+  const todo = mails.filter((m) => m.kind === 'a_repondre' && !known[m.id]).slice(0, 40);
+  if (todo.length === 0) return known;
+  const model = await pickModel(key);
+  const input = todo.map((m) => ({ id: m.id, de: m.from, objet: m.subject, apercu: m.snippet.slice(0, 300) }));
+  const res = await call<{ candidates?: { content?: { parts?: { text?: string }[] } }[] }>(key, `${model}:generateContent`, {
+    contents: [{ role: 'user', parts: [{ text: `${PROMPT}\n\nEmails :\n${JSON.stringify(input)}` }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0 },
+  });
+  const text = res.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '[]';
+  let out: { id: string; verdict: string; reason?: string }[] = [];
+  try {
+    out = JSON.parse(text.replace(/^```(json)?|```$/g, '').trim());
+  } catch {
+    throw new Error("L'IA a renvoyé une réponse illisible, nouvel essai à la prochaine synchro.");
+  }
+  for (const o of out) {
+    if (todo.some((m) => m.id === o.id) && (o.verdict === 'repondre' || o.verdict === 'info')) known[o.id] = { verdict: o.verdict, reason: o.reason || '' };
+  }
+  // Ne garde que les 500 derniers verdicts.
+  const entries = Object.entries(known).slice(-500);
+  localStorage.setItem(VERDICTS_KEY, JSON.stringify(Object.fromEntries(entries)));
+  return Object.fromEntries(entries);
+}
+
+/** Vérifie la clé en listant les modèles. */
+export async function testKey(key: string): Promise<string> {
+  localStorage.removeItem(MODEL_KEY);
+  const name = await pickModel(key);
+  return name.replace('models/', '');
+}

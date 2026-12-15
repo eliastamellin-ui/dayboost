@@ -16,6 +16,7 @@ import {
 } from './google';
 import { useLocalState } from './store';
 import type { Suggestion } from './suggest';
+import { triage, type Verdict } from './ai';
 
 export interface GoogleState {
   connected: boolean;
@@ -28,6 +29,7 @@ export interface GoogleState {
   files: DriveFile[];
   suggestions: Suggestion[];
   starred: MailItem[];
+  verdicts: Record<string, Verdict>;
   connect: () => Promise<void>;
   sync: () => Promise<void>;
   disconnect: () => void;
@@ -40,6 +42,7 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
   const [files, setFiles] = useLocalState<DriveFile[]>('dayboost.cache.files', []);
   const [suggestions, setSuggestions] = useLocalState<Suggestion[]>('dayboost.cache.suggestions', []);
   const [starred, setStarred] = useLocalState<MailItem[]>('dayboost.cache.starred', []);
+  const [verdicts, setVerdicts] = useLocalState<Record<string, Verdict>>('dayboost.cache.verdicts', {});
   const [lastSync, setLastSync] = useLocalState<string | null>('dayboost.lastSync', null);
   const [connected, setConnected] = useState(() => localStorage.getItem('dayboost.google.connected') === '1');
   const [syncing, setSyncing] = useState(false);
@@ -50,9 +53,9 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     async (token: string) => {
       // Chaque service est indépendant : si l'un échoue, les autres s'affichent quand même.
       const errors: string[] = [];
-      const run = async <T,>(label: string, fn: () => Promise<T>, done: (v: T) => void) => {
+      const run = async <T,>(label: string, fn: () => Promise<T>, done: (v: T) => unknown) => {
         try {
-          done(await fn());
+          await done(await fn());
         } catch (e) {
           errors.push(`${label} : ${(e as Error).message}`);
         }
@@ -60,7 +63,11 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
       await Promise.all([
         run('Agenda', () => fetchEvents(token), setEvents),
         run('Google Tasks', () => fetchGoogleTasks(token), (t) => mergeGoogleTasks(t)),
-        run('Gmail', () => fetchMailFollowUps(token), setMails),
+        run('Gmail', () => fetchMailFollowUps(token), async (m) => {
+          setMails(m);
+          // Tri par l'IA (si une clé est enregistrée) : séparément, pour ne pas bloquer le reste.
+          await run('IA', () => triage(m), setVerdicts);
+        }),
         run('Gmail (propositions)', () => fetchMailSuggestions(token), setSuggestions),
         run('Gmail (étoilés)', () => fetchStarred(token), setStarred),
         run('Drive', () => fetchRecentFiles(token), setFiles),
@@ -68,7 +75,7 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
       setLastSync(new Date().toISOString());
       setError(errors.length ? errors.join(' · ') : null);
     },
-    [mergeGoogleTasks, setEvents, setMails, setFiles, setSuggestions, setStarred, setLastSync],
+    [mergeGoogleTasks, setEvents, setMails, setFiles, setSuggestions, setStarred, setVerdicts, setLastSync],
   );
 
   const sync = useCallback(async () => {
@@ -120,5 +127,5 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
-  return { connected, configured: !!configuredClientId(), syncing, lastSync, error, events, mails, files, suggestions, starred, connect, sync, disconnect };
+  return { connected, configured: !!configuredClientId(), syncing, lastSync, error, events, mails, files, suggestions, starred, verdicts, connect, sync, disconnect };
 }
