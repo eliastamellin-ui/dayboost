@@ -27,7 +27,15 @@ export interface Task {
   mail?: { threadId: string; link: string; from: string };
   /** Liens utiles trouvés dans l'email : signer, payer, consulter… (undefined = pas encore cherchés) */
   links?: TaskLink[];
+  /** Liens ajoutés à la main (Qonto, énergie…) : ils suivent la tâche à chaque répétition */
+  myLinks?: TaskLink[];
+  /** Répétition : la tâche suivante est recréée quand celle-ci passe en Terminé */
+  repeat?: Repeat;
+  /** Id de la tâche suivante déjà créée (évite d'en créer deux) */
+  nextId?: string;
 }
+
+export type Repeat = 'jour' | 'semaine' | '2semaines' | 'mois' | '3mois' | '6mois' | 'an';
 
 export interface TaskLink {
   url: string;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { nextOccurrence } from './repeat';
 import type { Task } from './types';
 import { addDays, toISODate } from './dates';
 
@@ -94,8 +95,18 @@ export function useTasks() {
   }, []);
 
   const upsert = useCallback((t: Task) => {
-    const stamped = { ...t, updatedAt: new Date().toISOString() };
-    setTasks((all) => (all.some((x) => x.id === t.id) ? all.map((x) => (x.id === t.id ? stamped : x)) : [stamped, ...all]));
+    setTasks((all) => {
+      let stamped: Task = { ...t, updatedAt: new Date().toISOString() };
+      const before = all.find((x) => x.id === t.id);
+      // Tâche répétitive qui passe en Terminé : on crée la suivante (une seule fois).
+      let next: Task | null = null;
+      if (stamped.repeat && stamped.status === 'fait' && before?.status !== 'fait' && !before?.nextId && !stamped.nextId) {
+        next = nextOccurrence(stamped);
+        stamped = { ...stamped, nextId: next.id };
+      }
+      const list = before ? all.map((x) => (x.id === t.id ? stamped : x)) : [stamped, ...all];
+      return next ? [next, ...list] : list;
+    });
   }, []);
 
   /** Supprime une ou plusieurs tâches. Une tâche venue de Google Tasks est notée pour ne pas revenir à la prochaine synchro. */

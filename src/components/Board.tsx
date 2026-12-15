@@ -1,3 +1,4 @@
+import { REPEAT_LABEL } from '../lib/repeat';
 import { useEffect, useState } from 'react';
 import type { CalEvent, Status, Task } from '../lib/types';
 import { PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSince, progress, statusTone, toneOf, type Row, type Tone } from '../lib/logic';
@@ -64,6 +65,7 @@ function taskSub(t: Task) {
   if (p.total) parts.push(`${p.done}/${p.total} étapes`);
   if (t.category) parts.push(t.category);
   if (t.source) parts.push('Google Tasks');
+  if (t.repeat) parts.push(`↻ ${REPEAT_LABEL[t.repeat].toLowerCase()}`);
   return parts.join(' · ');
 }
 

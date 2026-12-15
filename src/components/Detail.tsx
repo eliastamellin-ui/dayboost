@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { CalEvent, Priority, Status, Task } from '../lib/types';
+import type { CalEvent, Priority, Repeat, Status, Task, TaskLink } from '../lib/types';
+import { REPEAT_CHOICES, REPEAT_LABEL, nextOccurrence } from '../lib/repeat';
 import { PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSteps, progress, toneOf } from '../lib/logic';
 import { longDate, fromISODate, shortDate, timeOf } from '../lib/dates';
 import { newTask, uid } from '../lib/store';
@@ -89,7 +90,32 @@ export function TaskDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.id]);
   const noteLinks = pickLinks(linksFromText(t.notes).filter((l) => !l.url.startsWith('https://mail.google.com/')), 5);
-  const actionLinks = [...(t.links || []), ...noteLinks.filter((n) => !t.links?.some((l) => l.url === n.url))];
+  const actionLinks = [...(t.links || []), ...noteLinks.filter((n) => !t.links?.some((l) => l.url === n.url))].filter(
+    (l) => !t.myLinks?.some((m) => m.url === l.url),
+  );
+  const myLinks = t.myLinks || [];
+  const [linkLabel, setLinkLabel] = useState('');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [addingLink, setAddingLink] = useState(false);
+  const addLink = () => {
+    let url = linkUrl.trim();
+    if (!url) return;
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    let label = linkLabel.trim();
+    if (!label) {
+      try {
+        label = new URL(url).hostname.replace(/^www\./, '');
+      } catch {
+        label = url;
+      }
+    }
+    const link: TaskLink = { url, label };
+    update({ myLinks: [...myLinks, link] });
+    setLinkLabel('');
+    setLinkUrl('');
+    setAddingLink(false);
+  };
+  const nextPreview = t.repeat ? nextOccurrence(t) : null;
 
   return (
     <Drawer title={`Tâche : ${t.title}`} onClose={onClose}>
@@ -99,6 +125,7 @@ export function TaskDetail({
         <div className="detail-badges">
           <Pill tone={toneOf(t)} label={labelOf(t)} />
           {isLate(t) && <Pill tone="late" label="En retard" />}
+          {t.repeat && <span className="chip">↻ {REPEAT_LABEL[t.repeat]}</span>}
           {t.source && <span className="chip">Importée de Google Tasks · {t.source.listTitle}</span>}
         </div>
 
@@ -137,33 +164,84 @@ export function TaskDetail({
             <input list="cats" value={t.category} onChange={(e) => update({ category: e.target.value })} placeholder="Perso, Pro…" />
             <datalist id="cats">{categories.map((c) => <option key={c} value={c} />)}</datalist>
           </label>
+          <label className="span-2">
+            Répéter
+            <select value={t.repeat ?? ''} onChange={(e) => update({ repeat: (e.target.value || undefined) as Repeat | undefined })}>
+              <option value="">Ne pas répéter</option>
+              {REPEAT_CHOICES.map((r) => (
+                <option key={r} value={r}>{REPEAT_LABEL[r]}</option>
+              ))}
+            </select>
+          </label>
         </div>
+        {nextPreview && !t.nextId && (
+          <p className="muted small">
+            Quand tu la passes en Terminé, la suivante est créée pour le {(nextPreview.date || nextPreview.deadline)!.split('-').reverse().join('/')}, avec les mêmes étapes et liens.
+          </p>
+        )}
+        {t.nextId && <p className="muted small">La prochaine occurrence a déjà été créée.</p>}
 
-        {(mailLink || actionLinks.length > 0) && (
-          <section className="detail-section todo-links">
-            <h3>Pour faire la tâche</h3>
+        <section className="detail-section todo-links">
+          <h3>Liens pour faire la tâche</h3>
+          {(myLinks.length > 0 || actionLinks.length > 0 || mailLink) && (
             <div className="row-gap">
+              {myLinks.map((l, i) => (
+                <span key={'m' + l.url} className="link-chip">
+                  <a className={`btn ${i === 0 ? 'btn-primary' : ''}`} href={l.url} target="_blank" rel="noreferrer">
+                    {l.label} <ExtIcon />
+                  </a>
+                  <button type="button" className="icon-btn" aria-label={`Retirer le lien ${l.label}`} onClick={() => update({ myLinks: myLinks.filter((x) => x !== l) })}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                  </button>
+                </span>
+              ))}
               {actionLinks.map((l, i) => (
-                <a key={l.url} className={`btn ${i === 0 ? 'btn-primary' : ''}`} href={l.url} target="_blank" rel="noreferrer">
+                <a key={l.url} className={`btn ${myLinks.length === 0 && i === 0 ? 'btn-primary' : ''}`} href={l.url} target="_blank" rel="noreferrer">
                   {l.label} <ExtIcon />
                 </a>
               ))}
               {mailLink && (
-                <a className={`btn ${actionLinks.length === 0 ? 'btn-primary' : ''}`} href={mailLink} target="_blank" rel="noreferrer">
+                <a className={`btn ${myLinks.length + actionLinks.length === 0 ? 'btn-primary' : ''}`} href={mailLink} target="_blank" rel="noreferrer">
                   Ouvrir l'email{t.mail?.from ? ` de ${t.mail.from}` : ''} <ExtIcon />
                 </a>
               )}
             </div>
-            {fetching && <p className="muted small">Recherche des liens dans l'email…</p>}
-            {fetchError && <p className="warn">{fetchError}</p>}
-            {threadId && !fetching && t.links !== undefined && t.links.length === 0 && (
-              <p className="muted small">Aucun lien d'action trouvé dans l'email : ouvre-le pour le traiter.</p>
-            )}
-            {threadId && !fetching && t.links === undefined && !storedToken() && (
-              <p className="muted small">Connecte Google pour retrouver les liens de l'email (signer, payer…).</p>
-            )}
-          </section>
-        )}
+          )}
+          {fetching && <p className="muted small">Recherche des liens dans l'email…</p>}
+          {fetchError && <p className="warn">{fetchError}</p>}
+          {threadId && !fetching && t.links !== undefined && t.links.length === 0 && myLinks.length === 0 && (
+            <p className="muted small">Aucun lien d'action trouvé dans l'email : ouvre-le pour le traiter.</p>
+          )}
+          {threadId && !fetching && t.links === undefined && !storedToken() && (
+            <p className="muted small">Connecte Google pour retrouver les liens de l'email (signer, payer…).</p>
+          )}
+          {addingLink ? (
+            <form
+              className="link-add"
+              onSubmit={(e) => {
+                e.preventDefault();
+                addLink();
+              }}
+            >
+              <label>
+                Nom
+                <input value={linkLabel} onChange={(e) => setLinkLabel(e.target.value)} placeholder="Qonto, EDF, Free…" autoFocus />
+              </label>
+              <label>
+                Adresse
+                <input value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} placeholder="app.qonto.com" inputMode="url" />
+              </label>
+              <div className="row-gap">
+                <button type="submit" className="btn btn-primary" disabled={!linkUrl.trim()}>Ajouter le lien</button>
+                <button type="button" className="btn" onClick={() => setAddingLink(false)}>Annuler</button>
+              </div>
+            </form>
+          ) : (
+            <div>
+              <button type="button" className="link-btn" onClick={() => setAddingLink(true)}>+ Ajouter un lien</button>
+            </div>
+          )}
+        </section>
 
         <section className="detail-section">
           <div className="detail-section-head">
