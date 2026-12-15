@@ -1,6 +1,7 @@
 import type { CalEvent, Task } from './types';
 import { addDays, toISODate } from './dates';
 import { newTask } from './store';
+import { detect, type Suggestion } from './suggest';
 
 /**
  * Connexion Google côté navigateur (Google Identity Services, « token model »).
@@ -264,6 +265,46 @@ export async function fetchMailFollowUps(token: string): Promise<MailItem[]> {
   );
   return items.sort((a, b) => a.date.localeCompare(b.date));
 }
+
+/**
+ * Emails reçus ces 7 derniers jours (boîte principale) qui parlent d'un rendez-vous daté
+ * ou d'une chose à faire : Dayboost les propose comme RDV ou comme tâche.
+ */
+export async function fetchMailSuggestions(token: string): Promise<Suggestion[]> {
+  const q = 'in:inbox newer_than:7d -category:promotions -category:social -category:forums';
+  const res = await api<{ messages?: { id: string }[] }>(
+    token,
+    `https://gmail.googleapis.com/gmail/v1/users/me/messages?${new URLSearchParams({ q, maxResults: '30' })}`,
+  );
+  const out: Suggestion[] = [];
+  await Promise.all(
+    (res.messages || []).map(async ({ id }) => {
+      const m = await api<GMsg>(
+        token,
+        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`,
+      );
+      const subject = header(m, 'Subject') || '(sans objet)';
+      const snippet = decodeEntities(m.snippet || '');
+      const found = detect(subject, snippet, new Date(Number(m.internalDate)));
+      if (!found) return;
+      out.push({
+        id: m.id,
+        threadId: m.threadId,
+        kind: found.kind,
+        title: subject.replace(/^((re|tr|fwd?|fw)\s*:\s*)+/i, '').trim() || subject,
+        from: cleanFrom(header(m, 'From')),
+        snippet,
+        date: found.date,
+        time: 'time' in found ? found.time : undefined,
+        link: `https://mail.google.com/mail/u/0/#all/${m.threadId}`,
+      });
+    }),
+  );
+  return out;
+}
+
+const decodeEntities = (s: string) =>
+  s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 // ---------- Google Drive ----------
 

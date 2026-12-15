@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { CalEvent, Status, Task, View } from './lib/types';
-import { useTasks } from './lib/store';
+import { newTask, useLocalState, useTasks } from './lib/store';
+import { calendarTemplateUrl, type Suggestion } from './lib/suggest';
 import { useGoogle } from './lib/useGoogle';
 import { dayGroups, eventDay, type Row } from './lib/logic';
 import { addDays, daysBetween, fromISODate, longDate, shortDate, toISODate, todayISO } from './lib/dates';
@@ -53,6 +54,52 @@ function MailBoard({ mails }: { mails: MailItem[] }) {
   );
 }
 
+function SuggestionBoard({ items, onTask, onDone }: { items: Suggestion[]; onTask: (s: Suggestion) => void; onDone: (s: Suggestion) => void }) {
+  if (items.length === 0) return null;
+  return (
+    <section className="board" style={{ ['--group' as string]: 'var(--c-blocked)' }}>
+      <h2 className="board-title">
+        <span className="board-title-static">Proposé depuis tes emails</span>
+        <span className="board-count">{items.length} proposition{items.length > 1 ? 's' : ''}</span>
+      </h2>
+      <div className="board-table">
+        {items.map((s) => {
+          const when = s.date ? `${shortDate(s.date)}${s.time ? ` ${s.time}` : ''}` : 'sans date';
+          return (
+            <div className="board-row suggest-row" key={s.id}>
+              <a className="cell-title" href={s.link} target="_blank" rel="noreferrer" title="Ouvrir l'email dans Gmail">
+                <span className="t">{s.title}</span>
+                <span className="s">De {s.from} · {s.snippet}</span>
+              </a>
+              <span className="cell-pill">
+                <Pill tone={s.kind === 'event' ? 'event' : 'blocked'} label={s.kind === 'event' ? 'RDV ?' : 'Tâche ?'} />
+              </span>
+              <span className="cell suggest-when">{when}</span>
+              <span className="cell suggest-actions">
+                <a
+                  className={`btn btn-sm ${s.kind === 'event' ? 'btn-primary' : ''}`}
+                  href={calendarTemplateUrl(s)}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => onDone(s)}
+                >
+                  Ajouter à l'agenda
+                </a>
+                <button type="button" className={`btn btn-sm ${s.kind === 'task' ? 'btn-primary' : ''}`} onClick={() => onTask(s)}>
+                  En tâche
+                </button>
+                <button type="button" className="btn btn-sm btn-quiet" onClick={() => onDone(s)} aria-label={`Ignorer : ${s.title}`}>
+                  Ignorer
+                </button>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function Summary({ rows }: { rows: Row[] }) {
   const tones = { done: 0, progress: 0, late: 0, event: 0, todo: 0 };
   for (const r of rows) {
@@ -93,6 +140,28 @@ export default function App() {
   const categories = useMemo(() => [...new Set(tasks.map((t) => t.category).filter(Boolean))].sort(), [tasks]);
   const groups = useMemo(() => dayGroups(tasks, g.events), [tasks, g.events]);
   const hasSamples = tasks.some((t) => t.sample);
+  // Propositions déjà acceptées ou ignorées : on ne les remontre pas.
+  const [handled, setHandled] = useLocalState<string[]>('dayboost.suggestions.handled', []);
+  const suggestions = useMemo(() => {
+    const seen = new Set<string>();
+    return g.suggestions
+      .filter((s) => !handled.includes(s.id) && !(s.date && s.date < todayISO()))
+      .filter((s) => (seen.has(s.threadId) ? false : (seen.add(s.threadId), true)))
+      .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  }, [g.suggestions, handled]);
+  const markHandled = (s: Suggestion) => setHandled((h) => [...h.slice(-300), s.id]);
+  const suggestionToTask = (s: Suggestion) => {
+    const t = newTask({
+      title: s.title,
+      // « avant le 20 janvier » est une échéance ; un rendez-vous garde son jour et son heure.
+      ...(s.kind === 'task' ? { deadline: s.date } : { date: s.date, time: s.time }),
+      category: 'Email',
+      notes: `Depuis l'email de ${s.from} :\n« ${s.snippet} »\n\n${s.link}`,
+    });
+    upsert(t);
+    markHandled(s);
+    setOpenTaskId(t.id);
+  };
 
   const setStatus = (t: Task, s: Status) => upsert({ ...t, status: s });
   const add = (t: Task) => upsert(t);
@@ -136,6 +205,7 @@ export default function App() {
           .map((x) => (
             <Board key={x.id} title={x.title} color={x.color} rows={x.rows} {...boardProps} empty="Rien de prévu aujourd'hui. Ajoute une tâche ci-dessus." />
           ))}
+        {g.connected && <SuggestionBoard items={suggestions} onTask={suggestionToTask} onDone={markHandled} />}
         {g.connected && <MailBoard mails={g.mails} />}
         {g.connected && g.files.length > 0 && (
           <section className="files">
