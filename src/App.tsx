@@ -505,22 +505,6 @@ export default function App() {
         {g.connected && <SuggestionBoard items={suggestions} onTask={suggestionToTask} onDone={markHandled} />}
         {mailError && <p className="banner banner-error" role="alert">{mailError}</p>}
         {g.connected && <MailBoard mails={followUps} verdicts={g.verdicts} onArchive={(m) => void archiveMail(m)} />}
-        {g.connected && g.files.length > 0 && (
-          <section className="files">
-            <h2>Documents récents (Drive)</h2>
-            <ul>
-              {g.files.map((f) => (
-                <li key={f.id}>
-                  <a href={f.webViewLink} target="_blank" rel="noreferrer">
-                    {f.iconLink && <img src={f.iconLink} alt="" width="16" height="16" />}
-                    <span>{f.name}</span>
-                    <span className="muted">{shortDate(f.modifiedTime.slice(0, 10))}</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
       </>
     );
   } else if (view === 'taches') {
@@ -577,8 +561,8 @@ export default function App() {
         <section className="card">
           <h2>Compte Google</h2>
           <p>
-            Dayboost lit ton <strong>Agenda</strong>, tes <strong>Google Tasks</strong>, tes <strong>emails Gmail</strong> (pour repérer ceux qui attendent une
-            réponse) et la liste de tes <strong>documents Drive</strong> récents. Rien n'est modifié dans ton compte, sauf quand tu cliques sur « Archiver ». Tout reste dans ce navigateur.
+            DayBoost lit ton <strong>Agenda</strong>, tes <strong>Google Tasks</strong> et tes <strong>emails Gmail</strong> (pour repérer ceux qui attendent
+            une réponse). Rien n'est modifié dans ton compte, sauf quand tu cliques sur « Archiver » ou « Retirer l'étoile ».
           </p>
           {g.connected ? (
             <div className="row-gap">

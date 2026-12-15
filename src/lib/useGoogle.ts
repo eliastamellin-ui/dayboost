@@ -8,7 +8,6 @@ import {
   fetchMailSuggestions,
   fetchStarred,
   hasScope,
-  fetchRecentFiles,
   signIn,
   signOut,
   storedToken,
@@ -73,7 +72,6 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
         run('Gmail (propositions)', () => fetchMailSuggestions(token), setSuggestions),
         ...(cloudEnabled() && hasScope(DRIVE_APPDATA) ? [run('Synchro entre appareils', () => syncCloud(token), () => {})] : []),
         run('Gmail (étoilés)', () => fetchStarred(token), setStarred),
-        run('Drive', () => fetchRecentFiles(token), setFiles),
       ]);
       setLastSync(new Date().toISOString());
       setError(errors.length ? errors.join(' · ') : null);
