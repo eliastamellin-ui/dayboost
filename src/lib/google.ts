@@ -117,18 +117,49 @@ export function signOut() {
   if (t && window.google) window.google.accounts.oauth2.revoke(t);
 }
 
-async function api<T>(token: string, url: string, init?: { method: string; body: unknown }): Promise<T> {
-  const res = await fetch(url, {
-    method: init?.method,
-    headers: { Authorization: `Bearer ${token}`, ...(init ? { 'Content-Type': 'application/json' } : {}) },
-    body: init ? JSON.stringify(init.body) : undefined,
-  });
-  if (res.status === 401) {
-    sessionStorage.removeItem(TOKEN_KEY);
-    throw new Error('Session Google expirée : reconnecte-toi.');
+// Google limite le nombre d'appels simultanés (Gmail répond 403 « rateLimitExceeded » au-delà) :
+// on en fait au plus 6 à la fois, et on réessaie après une courte pause si Google demande de ralentir.
+const MAX_PARALLEL = 6;
+let running = 0;
+const waiting: (() => void)[] = [];
+async function slot<T>(fn: () => Promise<T>): Promise<T> {
+  if (running >= MAX_PARALLEL) await new Promise<void>((r) => waiting.push(r));
+  running++;
+  try {
+    return await fn();
+  } finally {
+    running--;
+    waiting.shift()?.();
   }
-  if (!res.ok) throw new Error(`Google a répondu ${res.status} pour ${new URL(url).pathname}`);
-  return res.json() as Promise<T>;
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function api<T>(token: string, url: string, init?: { method: string; body: unknown }): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await slot(() =>
+      fetch(url, {
+        method: init?.method,
+        headers: { Authorization: `Bearer ${token}`, ...(init ? { 'Content-Type': 'application/json' } : {}) },
+        body: init ? JSON.stringify(init.body) : undefined,
+      }),
+    );
+    if (res.status === 401) {
+      sessionStorage.removeItem(TOKEN_KEY);
+      throw new Error('Session Google expirée : reconnecte-toi.');
+    }
+    if (res.ok) return res.json() as Promise<T>;
+    const err = (await res.json().catch(() => null)) as { error?: { message?: string; errors?: { reason?: string }[] } } | null;
+    const reason = err?.error?.errors?.[0]?.reason || '';
+    const message = err?.error?.message || '';
+    const tooFast = res.status === 429 || /rateLimit|quota|concurrent/i.test(reason + ' ' + message);
+    if (tooFast && attempt < 4) {
+      await sleep(800 * 2 ** attempt + Math.random() * 400);
+      continue;
+    }
+    if (res.status === 403 && /insufficient|scope/i.test(reason + ' ' + message))
+      throw new Error("Autorisation Google manquante : clique sur « Déconnecter » puis reconnecte-toi en cochant toutes les cases.");
+    throw new Error(`Google a répondu ${res.status} pour ${new URL(url).pathname}${message ? ` (${message})` : ''}`);
+  }
 }
 
 // ---------- Google Agenda ----------
