@@ -3,7 +3,7 @@ import type { CalEvent, Status, Task, View } from './lib/types';
 import { newTask, useLocalState, useTasks } from './lib/store';
 import { calendarTemplateUrl, type Suggestion } from './lib/suggest';
 import { useGoogle } from './lib/useGoogle';
-import { dayGroups, eventDay, type Row } from './lib/logic';
+import { dayGroups, dayProgress, eventDay, type Row } from './lib/logic';
 import { addDays, daysBetween, fromISODate, longDate, shortDate, toISODate, todayISO } from './lib/dates';
 import { Board, Pill } from './components/Board';
 import { QuickAdd } from './components/QuickAdd';
@@ -172,6 +172,31 @@ function StarredBoard({
   );
 }
 
+/** Barre du jour : suit le planning (étapes cochées au prorata, « fait pour aujourd'hui » compte comme fait). */
+function PlanSummary({ tasks }: { tasks: Task[] }) {
+  const today = todayISO();
+  const total = tasks.length;
+  const score = tasks.reduce((n, t) => n + dayProgress(t, today), 0);
+  const done = tasks.filter((t) => dayProgress(t, today) === 1).length;
+  const partial = tasks.filter((t) => {
+    const p = dayProgress(t, today);
+    return p > 0 && p < 1;
+  }).length;
+  const pct = Math.round((score / total) * 100);
+  return (
+    <div className="summary">
+      <div className="summary-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Avancement du planning du jour">
+        <span className="tone-done" style={{ flex: score }} />
+        {total - score > 0 && <span className="tone-todo" style={{ flex: total - score }} />}
+      </div>
+      <p className="muted">
+        Planning du jour : <strong>{pct} %</strong> · {done} fait{done > 1 ? 's' : ''} sur {total}
+        {partial > 0 ? ` · ${partial} commencé${partial > 1 ? 's' : ''}` : ''}
+      </p>
+    </div>
+  );
+}
+
 function Summary({ rows }: { rows: Row[] }) {
   const tones = { done: 0, progress: 0, late: 0, event: 0, todo: 0 };
   for (const r of rows) {
@@ -312,6 +337,10 @@ export default function App() {
     }
     if (patches.size) patchMany(patches);
   };
+  const toggleDayDone = (t: Task) => {
+    const today = todayISO();
+    patchMany(new Map([[t.id, { dayDone: t.dayDone === today ? undefined : today }]]));
+  };
   const toggleFocus = (t: Task) => {
     const today = todayISO();
     patchMany(new Map([[t.id, { focus: t.focus === today ? undefined : today }]]));
@@ -361,7 +390,11 @@ export default function App() {
       <>
         {header('Ma journée', longDate(new Date()))}
         <QuickAdd onAdd={add} />
-        <Summary rows={[...planGroup.rows, ...todayGroup.rows]} />
+        {planGroup.rows.length > 0 ? (
+          <PlanSummary tasks={planGroup.rows.flatMap((r) => (r.kind === 'task' ? [r.task] : []))} />
+        ) : (
+          <Summary rows={todayGroup.rows} />
+        )}
         {hasSamples && (
           <p className="banner">
             Ce sont des tâches d'exemple pour découvrir l'app.{' '}
@@ -378,6 +411,7 @@ export default function App() {
               color={x.color}
               rows={x.rows}
               {...boardProps}
+              onDayDone={x.id === 'planning' ? toggleDayDone : undefined}
               empty={x.id === 'planning' ? 'Choisis les sujets sur lesquels tu travailles aujourd\'hui.' : "Rien de prévu aujourd'hui. Ajoute une tâche ci-dessus."}
               action={
                 x.id === 'planning' ? (

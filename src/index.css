@@ -255,6 +255,25 @@ a { color: var(--primary); }
   .step-date { width: 124px; }
 }
 
+/* Colonne « Fait pour aujourd'hui » du planning */
+.board-row.selectable.with-day { grid-template-columns: 40px 36px minmax(200px, 3fr) 170px 128px repeat(3, minmax(96px, 1fr)); }
+.cell-day { display: flex; align-items: center; justify-content: center; padding: 0 8px; }
+.board-head > span.cell-day { font-size: 12px; }
+.day-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line-strong);
+  background: #fff; color: var(--ink-2); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.day-btn:hover { border-color: var(--c-done); color: var(--c-done); }
+.day-btn.on { background: #dcf5e8; border-color: #9fdcbc; color: #0b5a38; }
+.cell-title .t.day-done { color: #0b5a38; }
+
 /* En-tête des tableaux avec cases et soleil : tout aligné sur les lignes */
 .board-head > span.cell-check { padding: 0; justify-content: center; }
 .board-head > span.head-title { justify-content: flex-start; padding: 0 14px; }
+
+@media (max-width: 860px) {
+  .board-row.selectable.with-day { grid-template-columns: 36px 34px minmax(0, 1fr) 48px 104px; }
+  .board-head > span.cell-day { font-size: 0; }
+  .day-btn { width: 34px; height: 34px; padding: 0; justify-content: center; }
+  .day-btn-label { display: none; }
+}

@@ -66,6 +66,13 @@ export function progress(t: Task) {
   return { total, done, ratio: total ? done / total : t.status === 'fait' ? 1 : 0 };
 }
 
+/** Avancement du jour d'une tâche du planning : 1 si terminée ou « fait pour aujourd'hui », sinon la part d'étapes cochées. */
+export function dayProgress(t: Task, today = todayISO()) {
+  if (t.status === 'fait' || t.dayDone === today) return 1;
+  const p = progress(t);
+  return p.total ? p.done / p.total : 0;
+}
+
 export function isLongTerm(t: Task, today = todayISO()) {
   return !!t.deadline && daysBetween(today, t.deadline) > 7;
 }

@@ -81,6 +81,7 @@ export function Board({
   selected,
   onSelect,
   onFocus,
+  onDayDone,
 }: {
   title: string;
   color: string;
@@ -93,7 +94,10 @@ export function Board({
   selected: Set<string>;
   onSelect: (ids: string[], on: boolean) => void;
   onFocus: (t: Task) => void;
+  /** Seulement pour « Mon planning du jour » : colonne « Fait pour aujourd'hui » */
+  onDayDone?: (t: Task) => void;
 }) {
+  const dayCol = !!onDayDone;
   const today = todayISO();
   const [collapsed, setCollapsed] = useState(false);
   const taskIds = rows.flatMap((r) => (r.kind === 'task' ? [r.task.id] : []));
@@ -113,7 +117,7 @@ export function Board({
       </h2>
       {!collapsed && (
         <div className="board-table" role="table" aria-label={title}>
-          <div className="board-row selectable board-head" role="row">
+          <div className={`board-row selectable board-head ${dayCol ? 'with-day' : ''}`} role="row">
             <span role="columnheader" className="cell-check">
               {taskIds.length > 0 && (
                 <input
@@ -135,6 +139,7 @@ export function Board({
               <span className="sr-only">Planning du jour</span>
             </span>
             <span role="columnheader" className="head-title">Élément</span>
+            {dayCol && <span role="columnheader" className="cell-day">Fait aujourd'hui</span>}
             <span role="columnheader">Statut</span>
             <span role="columnheader" className="col-wide">Échéance</span>
             <span role="columnheader" className="col-wide">Priorité</span>
@@ -158,7 +163,7 @@ export function Board({
                 <span role="cell" className="cell col-wide muted">Agenda</span>
               </div>
             ) : (
-              <div className={`board-row selectable clickable ${selected.has(r.task.id) ? 'is-selected' : ''}`} role="row" key={r.task.id} onClick={() => onOpenTask(r.task)}>
+              <div className={`board-row selectable clickable ${dayCol ? 'with-day' : ''} ${selected.has(r.task.id) ? 'is-selected' : ''}`} role="row" key={r.task.id} onClick={() => onOpenTask(r.task)}>
                 <span role="cell" className="cell-check" onClick={(e) => e.stopPropagation()}>
                   <input
                     type="checkbox"
@@ -185,9 +190,25 @@ export function Board({
                   ) : null}
                 </span>
                 <button type="button" className="cell-title" role="cell" onClick={() => onOpenTask(r.task)}>
-                  <span className={`t ${r.task.status === 'fait' ? 'done' : ''}`}>{r.task.title}</span>
+                  <span className={`t ${r.task.status === 'fait' ? 'done' : ''} ${dayCol && r.task.dayDone === today ? 'day-done' : ''}`}>{r.task.title}</span>
                   <span className="s">{taskSub(r.task)}</span>
                 </button>
+                {dayCol && (
+                  <span role="cell" className="cell-day" onClick={(e) => e.stopPropagation()}>
+                    {r.task.status !== 'fait' && (
+                      <button
+                        type="button"
+                        className={`day-btn ${r.task.dayDone === today ? 'on' : ''}`}
+                        aria-pressed={r.task.dayDone === today}
+                        title={r.task.dayDone === today ? "Annuler : pas encore fait pour aujourd'hui" : "Fait pour aujourd'hui (la tâche reste en cours)"}
+                        onClick={() => onDayDone!(r.task)}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                        <span className="day-btn-label">{r.task.dayDone === today ? "Fait aujourd'hui" : "Fait pour aujourd'hui"}</span>
+                      </button>
+                    )}
+                  </span>
+                )}
                 <span role="cell" className="cell-pill">
                   <StatusCell task={r.task} onStatus={(s) => onStatus(r.task, s)} />
                 </span>
