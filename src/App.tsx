@@ -478,8 +478,8 @@ export default function App() {
         <section className="card">
           <h2><label htmlFor="ai-key">Clé IA (Gemini)</label></h2>
           <p className="muted">
-            Sert à trier tes emails : ceux qui sont seulement « pour info » sortent de « À répondre ». La clé reste dans ce navigateur. Seuls
-            l'expéditeur, l'objet et l'aperçu des emails déjà filtrés sont envoyés à Gemini. Crée une clé gratuite sur{' '}
+            Sert à trier tes emails : ceux qui sont seulement « pour info » sortent de « À répondre ». La clé reste dans ce navigateur. Pour les emails déjà
+            filtrés, Gemini reçoit l'expéditeur, l'objet et le texte du dernier message (sans pièces jointes ni historique). Crée une clé gratuite sur{' '}
             <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>.
           </p>
           {aiSaved && (

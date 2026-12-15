@@ -411,6 +411,38 @@ function bodies(part: GPart, out: { html: string[]; text: string[] }) {
   return out;
 }
 
+/** Retire l'historique cité (« Le … a écrit : », lignes « > », message transféré…) pour garder le nouveau texte. */
+export function stripQuoted(text: string): string {
+  const lines = text.replace(/\r/g, '').split('\n');
+  const out: string[] = [];
+  for (const line of lines) {
+    const l = line.trim();
+    if (
+      /^(le|on)\s.{0,200}(a écrit|wrote)\s*:?$/i.test(l) ||
+      /^-{2,}\s*(original message|message d'origine|forwarded message|message transféré)/i.test(l) ||
+      /^(de|from)\s*:\s.+@/i.test(l)
+    )
+      break;
+    if (l.startsWith('>')) continue;
+    out.push(line);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** Texte du message (sans pièces jointes ni historique), coupé vers 2 pages. */
+export async function fetchMessageText(token: string, id: string, max = 6000): Promise<string> {
+  const m = await api<{ payload: GPart }>(token, `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`);
+  const { html, text } = bodies(m.payload, { html: [], text: [] });
+  let body = text.join('\n');
+  if (!body.trim() && html.length) {
+    const doc = new DOMParser().parseFromString(html.join('\n'), 'text/html');
+    doc.querySelectorAll('style,script,blockquote,.gmail_quote').forEach((n) => n.remove());
+    body = (doc.body as HTMLElement).innerText || doc.body.textContent || '';
+  }
+  const clean = stripQuoted(body);
+  return clean.length > max ? clean.slice(0, max) + ' […]' : clean;
+}
+
 /** Liens utiles du dernier message reçu d'une conversation (signer, payer, consulter…). */
 export async function fetchThreadLinks(token: string, threadId: string): Promise<TaskLink[]> {
   const th = await api<{ messages?: (GMsg & { payload: GPart & GMsg['payload'] })[] }>(

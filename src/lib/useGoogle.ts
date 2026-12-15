@@ -66,7 +66,7 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
         run('Gmail', () => fetchMailFollowUps(token), async (m) => {
           setMails(m);
           // Tri par l'IA (si une clé est enregistrée) : séparément, pour ne pas bloquer le reste.
-          await run('IA', () => triage(m), setVerdicts);
+          await run('IA', () => triage(m, token), setVerdicts);
         }),
         run('Gmail (propositions)', () => fetchMailSuggestions(token), setSuggestions),
         run('Gmail (étoilés)', () => fetchStarred(token), setStarred),

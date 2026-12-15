@@ -1,13 +1,13 @@
-import type { MailItem } from './google';
+import { fetchMessageText, type MailItem } from './google';
 
 /**
  * Tri des emails par l'IA (Gemini, clé gratuite Google AI Studio).
- * La clé reste dans ce navigateur. Seuls l'expéditeur, l'objet et l'aperçu des emails
- * qui restent après le filtrage sont envoyés, et chaque email n'est classé qu'une fois.
+ * La clé reste dans ce navigateur. Pour les emails qui restent après le filtrage, on envoie l'expéditeur, l'objet
+ * et le texte du dernier message (sans pièces jointes ni historique cité, coupé vers 2 pages). Chaque email n'est classé qu'une fois.
  */
 const KEY = 'dayboost.aiKey';
 const MODEL_KEY = 'dayboost.aiModel';
-const VERDICTS_KEY = 'dayboost.aiVerdicts';
+const VERDICTS_KEY = 'dayboost.aiVerdicts.v2';
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 export const aiKey = () => localStorage.getItem(KEY) || '';
@@ -69,14 +69,21 @@ Donne une raison très courte en français (6 mots maximum).
 Réponds uniquement en JSON : [{"id": "...", "verdict": "repondre" | "info", "reason": "..."}]`;
 
 /** Classe les emails « à répondre » pas encore vus par l'IA. Renvoie tous les verdicts connus, par id de message. */
-export async function triage(mails: MailItem[]): Promise<Record<string, Verdict>> {
+export async function triage(mails: MailItem[], token: string): Promise<Record<string, Verdict>> {
   const key = aiKey();
   const known: Record<string, Verdict> = JSON.parse(localStorage.getItem(VERDICTS_KEY) || '{}');
   if (!key) return known;
-  const todo = mails.filter((m) => m.kind === 'a_repondre' && !known[m.id]).slice(0, 40);
+  const todo = mails.filter((m) => m.kind === 'a_repondre' && !known[m.id]).slice(0, 20);
   if (todo.length === 0) return known;
   const model = await pickModel(key);
-  const input = todo.map((m) => ({ id: m.id, de: m.from, objet: m.subject, apercu: m.snippet.slice(0, 300) }));
+  const input = await Promise.all(
+    todo.map(async (m) => ({
+      id: m.id,
+      de: m.from,
+      objet: m.subject,
+      texte: await fetchMessageText(token, m.id).catch(() => m.snippet),
+    })),
+  );
   const res = await call<{ candidates?: { content?: { parts?: { text?: string }[] } }[] }>(key, `${model}:generateContent`, {
     contents: [{ role: 'user', parts: [{ text: `${PROMPT}\n\nEmails :\n${JSON.stringify(input)}` }] }],
     generationConfig: { responseMimeType: 'application/json', temperature: 0 },
