@@ -505,7 +505,7 @@ export default function App() {
               void saveAiKey();
             }}
           >
-            <input id="ai-key" className="grow" type="password" autoComplete="off" value={aiInput} onChange={(e) => setAiInput(e.target.value)} placeholder={aiSaved ? 'Remplacer la clé…' : 'Colle ta clé ici (AIza…)'} />
+            <input id="ai-key" className="grow" type="password" autoComplete="off" value={aiInput} onChange={(e) => setAiInput(e.target.value)} placeholder={aiSaved ? 'Remplacer la clé…' : 'Colle ta clé ici'} />
             <button type="submit" className="btn" disabled={!aiInput.trim()}>Enregistrer</button>
           </form>
           {aiStatus && <p className={aiStatus.ok ? 'muted small' : 'banner banner-error'} role="status">{aiStatus.text}</p>}
