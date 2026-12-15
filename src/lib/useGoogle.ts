@@ -7,6 +7,7 @@ import {
   fetchMailFollowUps,
   fetchMailSuggestions,
   fetchStarred,
+  hasScope,
   fetchRecentFiles,
   signIn,
   signOut,
@@ -17,6 +18,7 @@ import {
 import { useLocalState } from './store';
 import type { Suggestion } from './suggest';
 import { triage, type Verdict } from './ai';
+import { DRIVE_APPDATA, cloudEnabled, syncCloud } from './cloud';
 
 export interface GoogleState {
   connected: boolean;
@@ -69,6 +71,7 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
           await run('IA', () => triage(m, token), setVerdicts);
         }),
         run('Gmail (propositions)', () => fetchMailSuggestions(token), setSuggestions),
+        ...(cloudEnabled() && hasScope(DRIVE_APPDATA) ? [run('Synchro entre appareils', () => syncCloud(token), () => {})] : []),
         run('Gmail (étoilés)', () => fetchStarred(token), setStarred),
         run('Drive', () => fetchRecentFiles(token), setFiles),
       ]);

@@ -227,6 +227,8 @@ export async function fetchGoogleTasks(token: string): Promise<Task[]> {
       if (t.deleted || !t.title?.trim()) continue;
       out.push(
         newTask({
+          // Même identifiant sur tous tes appareils, pour ne pas créer de doublons à la synchro.
+          id: `gt-${t.id}`,
           title: t.title,
           notes: t.notes || '',
           date: t.due ? t.due.slice(0, 10) : undefined,

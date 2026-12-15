@@ -90,8 +90,16 @@ export function useTasks() {
     const onStorage = (e: StorageEvent) => {
       if (e.key === KEY && e.newValue) setTasks(JSON.parse(e.newValue));
     };
+    // Données reçues de la synchro entre appareils.
+    const onLocal = (e: Event) => {
+      if ((e as CustomEvent).detail === KEY) setTasks(load());
+    };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('dayboost:local', onLocal);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('dayboost:local', onLocal);
+    };
   }, []);
 
   const upsert = useCallback((t: Task) => {
@@ -118,6 +126,11 @@ export function useTasks() {
         const prev = JSON.parse(localStorage.getItem(DELETED_KEY) || '[]') as string[];
         localStorage.setItem(DELETED_KEY, JSON.stringify([...prev, ...gone].slice(-2000)));
       }
+      // Trace des suppressions, pour que la tâche disparaisse aussi sur tes autres appareils.
+      const tomb = JSON.parse(localStorage.getItem('dayboost.deletedTasks') || '{}') as Record<string, string>;
+      const now = new Date().toISOString();
+      for (const id of drop) tomb[id] = now;
+      localStorage.setItem('dayboost.deletedTasks', JSON.stringify(tomb));
       return all.filter((x) => !drop.has(x.id));
     });
   }, []);
@@ -169,5 +182,18 @@ export function useLocalState<T>(key: string, initial: T) {
   useEffect(() => {
     localStorage.setItem(key, JSON.stringify(value));
   }, [key, value]);
+  useEffect(() => {
+    const onLocal = (e: Event) => {
+      if ((e as CustomEvent).detail !== key) return;
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw) setValue(JSON.parse(raw) as T);
+      } catch {
+        /* ignore */
+      }
+    };
+    window.addEventListener('dayboost:local', onLocal);
+    return () => window.removeEventListener('dayboost:local', onLocal);
+  }, [key]);
   return [value, setValue] as const;
 }

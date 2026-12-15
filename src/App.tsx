@@ -10,6 +10,7 @@ import { QuickAdd } from './components/QuickAdd';
 import { EventDetail, TaskDetail } from './components/Detail';
 import { Planner } from './components/Planner';
 import { aiKey, setAiKey, testKey, type Verdict } from './lib/ai';
+import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
 import { GMAIL_MODIFY, archiveThread, configuredClientId, hasScope, signIn, storedToken, type MailItem } from './lib/google';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
@@ -233,6 +234,56 @@ export default function App() {
   const [showDone, setShowDone] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [clientId, setClientId] = useState(configuredClientId());
+  // Synchro entre appareils (Google Drive, dossier caché de l'app)
+  const [cloudOn, setCloudOn] = useState(cloudEnabled);
+  const [cloudMsg, setCloudMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [cloudChoice, setCloudChoice] = useState<{ token: string; tasks: number; savedAt?: string } | null>(null);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const cloudToken = async () => (hasScope(DRIVE_APPDATA) && storedToken() ? storedToken()! : await signIn(false, [DRIVE_APPDATA]));
+  const startCloud = async () => {
+    setCloudMsg(null);
+    setCloudBusy(true);
+    try {
+      const token = await cloudToken();
+      const info = await remoteInfo(token);
+      if (!info.exists) {
+        await enableCloud(token, 'upload');
+        setCloudOn(true);
+        setCloudMsg({ ok: true, text: "Synchro activée. Les données de cet appareil servent de base : active maintenant la synchro sur ton autre appareil." });
+      } else {
+        setCloudChoice({ token, tasks: info.tasks, savedAt: info.savedAt });
+      }
+    } catch (e) {
+      setCloudMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+  const chooseCloud = async (mode: 'upload' | 'download') => {
+    if (!cloudChoice) return;
+    setCloudBusy(true);
+    try {
+      await enableCloud(cloudChoice.token, mode);
+      setCloudOn(true);
+      setCloudChoice(null);
+      setCloudMsg({ ok: true, text: mode === 'download' ? 'Synchro activée : cet appareil a repris les données de ton autre appareil.' : 'Synchro activée : les données de cet appareil servent de base.' });
+    } catch (e) {
+      setCloudMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+  const syncNow = async () => {
+    setCloudBusy(true);
+    try {
+      await syncCloud(await cloudToken());
+      setCloudMsg({ ok: true, text: 'Synchronisé.' });
+    } catch (e) {
+      setCloudMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setCloudBusy(false);
+    }
+  };
   const [aiInput, setAiInput] = useState('');
   const [aiSaved, setAiSaved] = useState(() => !!aiKey());
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
@@ -287,6 +338,22 @@ export default function App() {
       setMailError(`L'email est retiré de la liste, mais Gmail ne l'a pas archivé : ${(e as Error).message}`);
     }
   };
+  // Après chaque modification (tâches, emails ignorés…), synchro avec l'autre appareil quelques secondes plus tard,
+  // et aussi quand on revient sur l'app.
+  useEffect(() => {
+    if (!cloudOn) return;
+    const go = () => {
+      const token = storedToken();
+      if (token && hasScope(DRIVE_APPDATA)) syncCloud(token).catch(() => {});
+    };
+    const id = window.setTimeout(go, 4000);
+    const onVis = () => document.visibilityState === 'visible' && go();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearTimeout(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [cloudOn, tasks, handled, hiddenMails]);
   const starredToTask = (m: MailItem) => {
     const t = newTask({
       title: m.subject.replace(/^((re|tr|fwd?|fw)\s*:\s*)+/i, '').trim() || m.subject,
@@ -541,6 +608,58 @@ export default function App() {
             <input id="client-id" className="grow" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="xxxx.apps.googleusercontent.com" />
             <button type="submit" className="btn">Enregistrer</button>
           </form>
+        </section>
+        <section className="card">
+          <h2>Synchro entre appareils</h2>
+          <p className="muted">
+            Pour avoir les mêmes tâches, le même planning, les mêmes liens et emails ignorés sur ton ordinateur et ton téléphone. Les données passent
+            par un dossier caché de ton Google Drive, que seul DayBoost peut lire. Active-la d'abord sur l'appareil qui sert de base, puis sur l'autre.
+          </p>
+          {!g.connected ? (
+            <p className="muted small">Connecte d'abord ton compte Google ci-dessus.</p>
+          ) : cloudChoice ? (
+            <div className="cloud-choice">
+              <p>
+                <strong>Des données DayBoost existent déjà dans ton Drive</strong> ({cloudChoice.tasks} tâche{cloudChoice.tasks > 1 ? 's' : ''}
+                {cloudChoice.savedAt ? `, enregistrées le ${new Date(cloudChoice.savedAt).toLocaleString('fr-FR')}` : ''}). Que fait cet appareil ?
+              </p>
+              <div className="row-gap">
+                <button type="button" className="btn btn-primary" disabled={cloudBusy} onClick={() => void chooseCloud('download')}>
+                  Reprendre les données du Drive
+                </button>
+                <button type="button" className="btn" disabled={cloudBusy} onClick={() => void chooseCloud('upload')}>
+                  Garder celles de cet appareil
+                </button>
+                <button type="button" className="btn btn-quiet" onClick={() => setCloudChoice(null)}>Annuler</button>
+              </div>
+              <p className="muted small">
+                « Reprendre » remplace les tâches de cet appareil par celles de ton autre appareil (à choisir sur ton téléphone). « Garder » fait
+                l'inverse : cet appareil devient la base.
+              </p>
+            </div>
+          ) : cloudOn ? (
+            <div className="row-gap">
+              <span className="chip ok">Synchro activée</span>
+              {cloudLastSync() && <span className="muted">Dernière synchro : {new Date(cloudLastSync()!).toLocaleString('fr-FR')}</span>}
+              <button type="button" className="btn" disabled={cloudBusy} onClick={() => void syncNow()}>{cloudBusy ? 'Synchro…' : 'Synchroniser maintenant'}</button>
+              <button
+                type="button"
+                className="btn btn-ghost-danger"
+                onClick={() => {
+                  disableCloud();
+                  setCloudOn(false);
+                  setCloudMsg(null);
+                }}
+              >
+                Désactiver
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="btn btn-primary" disabled={cloudBusy} onClick={() => void startCloud()}>
+              {cloudBusy ? 'Activation…' : 'Activer la synchro'}
+            </button>
+          )}
+          {cloudMsg && <p className={cloudMsg.ok ? 'muted small' : 'banner banner-error'} role="status">{cloudMsg.text}</p>}
         </section>
         <section className="card">
           <h2><label htmlFor="ai-key">Clé IA (Gemini)</label></h2>
