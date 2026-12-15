@@ -4,15 +4,16 @@ import { daysBetween, todayISO } from './dates';
 export const STATUS_LABEL: Record<Status, string> = {
   a_faire: 'À faire',
   en_cours: 'En cours',
+  attente: 'En attente',
   bloque: 'Bloqué',
   fait: 'Terminé',
 };
 
 /** Les statuts proposés, dans l'ordre. */
-export const STATUS_CHOICES: Status[] = ['a_faire', 'en_cours', 'fait'];
+export const STATUS_CHOICES: Status[] = ['a_faire', 'en_cours', 'attente', 'fait'];
 
 export const statusTone = (s: Status): Tone =>
-  s === 'fait' ? 'done' : s === 'en_cours' ? 'progress' : s === 'bloque' ? 'blocked' : 'todo';
+  s === 'fait' ? 'done' : s === 'en_cours' ? 'progress' : s === 'attente' ? 'wait' : s === 'bloque' ? 'blocked' : 'todo';
 
 export const PRIORITY_LABEL: Record<NonNullable<Priority>, string> = {
   haute: 'Haute',

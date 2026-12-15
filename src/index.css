@@ -247,7 +247,9 @@ a { color: var(--primary-ink); }
 .detail-badges .pill, .status-menu .pill { min-height: 32px; }
 .pill-btn:hover { filter: brightness(0.97); box-shadow: 0 0 0 2px var(--line-strong); }
 .tone-done { --tone-bg: var(--t-done-bg); --tone-ink: var(--t-done-ink); --tone-dot: var(--c-done); }
-.tone-progress, .tone-wait { --tone-bg: var(--t-progress-bg); --tone-ink: var(--t-progress-ink); --tone-dot: var(--c-progress); }
+.tone-progress { --tone-bg: var(--t-progress-bg); --tone-ink: var(--t-progress-ink); --tone-dot: var(--c-progress); }
+/* En attente : la suite ne dépend plus de moi (violet du logo) */
+.tone-wait { --tone-bg: var(--t-blocked-bg); --tone-ink: var(--t-blocked-ink); --tone-dot: var(--c-blocked); }
 .tone-late, .tone-mail { --tone-bg: var(--t-late-bg); --tone-ink: var(--t-late-ink); --tone-dot: var(--c-late); }
 .tone-blocked { --tone-bg: var(--t-blocked-bg); --tone-ink: var(--t-blocked-ink); --tone-dot: var(--c-blocked); }
 .tone-todo { --tone-bg: var(--t-todo-bg); --tone-ink: var(--t-todo-ink); --tone-dot: var(--c-todo); }
