@@ -54,6 +54,18 @@ export function configuredClientId(): string {
   return localStorage.getItem('dayboost.clientId') || window.DAYBOOST_CONFIG?.googleClientId || '';
 }
 
+/** Droit de modifier Gmail (archiver), demandé seulement au premier clic sur « Archiver ». */
+export const GMAIL_MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
+
+export function hasScope(scope: string): boolean {
+  try {
+    const raw = sessionStorage.getItem(TOKEN_KEY);
+    return !!raw && ((JSON.parse(raw) as { scope?: string }).scope || '').split(' ').includes(scope);
+  } catch {
+    return false;
+  }
+}
+
 export function storedToken(): string | null {
   try {
     const raw = sessionStorage.getItem(TOKEN_KEY);
@@ -78,17 +90,17 @@ function loadScript(): Promise<void> {
 }
 
 /** Ouvre la fenêtre Google si besoin. `silent` évite l'écran de choix quand l'accord est déjà donné. */
-export async function signIn(silent = false): Promise<string> {
+export async function signIn(silent = false, extraScopes: string[] = []): Promise<string> {
   const clientId = configuredClientId();
   if (!clientId) throw new Error("L'identifiant Google (Client ID) n'est pas encore configuré. Va dans Réglages.");
   await loadScript();
   return new Promise((resolve, reject) => {
     const client = window.google!.accounts.oauth2.initTokenClient({
       client_id: clientId,
-      scope: SCOPES.join(' '),
+      scope: [...SCOPES, ...extraScopes].join(' '),
       callback: (r) => {
         if (r.error || !r.access_token) return reject(new Error(r.error_description || r.error || 'Connexion refusée'));
-        sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ token: r.access_token, exp: Date.now() + (r.expires_in ?? 3600) * 1000 }));
+        sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ token: r.access_token, exp: Date.now() + (r.expires_in ?? 3600) * 1000, scope: r.scope || '' }));
         localStorage.setItem('dayboost.google.connected', '1');
         resolve(r.access_token);
       },
@@ -105,8 +117,12 @@ export function signOut() {
   if (t && window.google) window.google.accounts.oauth2.revoke(t);
 }
 
-async function api<T>(token: string, url: string): Promise<T> {
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+async function api<T>(token: string, url: string, init?: { method: string; body: unknown }): Promise<T> {
+  const res = await fetch(url, {
+    method: init?.method,
+    headers: { Authorization: `Bearer ${token}`, ...(init ? { 'Content-Type': 'application/json' } : {}) },
+    body: init ? JSON.stringify(init.body) : undefined,
+  });
   if (res.status === 401) {
     sessionStorage.removeItem(TOKEN_KEY);
     throw new Error('Session Google expirée : reconnecte-toi.');
@@ -213,16 +229,30 @@ interface GMsg {
 const header = (m: GMsg, name: string) => m.payload.headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value || '';
 const cleanFrom = (v: string) => v.replace(/<.*>/, '').replace(/"/g, '').trim() || v;
 
+const emailOf = (v: string) => (v.match(/<([^>]+)>/)?.[1] || v).trim().toLowerCase();
+const AUTO_SENDER = /no-?reply|ne-?pas-?repondre|do-?not-?reply|notification|newsletter|mailer|bounce|automated|alert|info@|news@|hello@|bonjour@|contact@|service-?client|marketing/;
+const AUTO_LABELS = ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_UPDATES', 'CATEGORY_FORUMS'];
+
+/** Email envoyé par un robot (newsletter, facture, confirmation…) : rien à répondre. */
+function isAutomatic(m: GMsg) {
+  if (header(m, 'List-Unsubscribe') || header(m, 'List-Id')) return true;
+  if (/bulk|list|junk/i.test(header(m, 'Precedence'))) return true;
+  if (header(m, 'Auto-Submitted') && header(m, 'Auto-Submitted') !== 'no') return true;
+  if (m.labelIds?.some((l) => AUTO_LABELS.includes(l))) return true;
+  return AUTO_SENDER.test(emailOf(header(m, 'From')));
+}
+
 /**
- * Emails qui attendent quelque chose :
- * - « à répondre » : conversation importante de moins de 30 jours dont le dernier message vient de quelqu'un d'autre, reçu il y a plus d'un jour ;
- * - « en attente » : conversation où tu as écrit en dernier il y a plus de 3 jours, sans retour.
+ * Emails qui attendent quelque chose, sur les 14 derniers jours :
+ * - « à répondre » : le dernier message vient d'une vraie personne à qui tu as déjà écrit, il est encore dans ta boîte et date d'au moins 1 jour ;
+ * - « en attente » : tu as écrit en dernier à quelqu'un d'autre que toi il y a plus de 3 jours, sans retour.
+ * Quand tu réponds depuis Gmail, la conversation quitte « à répondre » à la synchro suivante.
  */
 export async function fetchMailFollowUps(token: string): Promise<MailItem[]> {
   const me = (await api<{ emailAddress: string }>(token, 'https://gmail.googleapis.com/gmail/v1/users/me/profile')).emailAddress.toLowerCase();
   const queries = [
-    { q: 'in:inbox is:important newer_than:30d -category:promotions -category:social', max: 25 },
-    { q: 'in:sent newer_than:30d', max: 25 },
+    { q: 'in:inbox newer_than:14d -category:promotions -category:social -category:updates -category:forums', max: 30 },
+    { q: 'in:sent newer_than:14d', max: 25 },
   ];
   const threadIds = new Set<string>();
   for (const { q, max } of queries) {
@@ -233,31 +263,45 @@ export async function fetchMailFollowUps(token: string): Promise<MailItem[]> {
     for (const t of res.threads || []) threadIds.add(t.id);
   }
 
+  // Tu as déjà écrit à cette personne ? (gardé en mémoire pour ne pas redemander à chaque synchro)
+  const known: Record<string, boolean> = JSON.parse(localStorage.getItem('dayboost.knownContacts') || '{}');
+  const isKnown = async (addr: string) => {
+    if (known[addr]) return true;
+    const r = await api<{ messages?: unknown[] }>(
+      token,
+      `https://gmail.googleapis.com/gmail/v1/users/me/messages?${new URLSearchParams({ q: `in:sent to:${addr}`, maxResults: '1' })}`,
+    );
+    if (r.messages?.length) known[addr] = true;
+    return !!r.messages?.length;
+  };
+
+  const headers = ['From', 'Subject', 'To', 'Cc', 'List-Unsubscribe', 'List-Id', 'Precedence', 'Auto-Submitted'];
   const items: MailItem[] = [];
   const now = Date.now();
   await Promise.all(
     [...threadIds].map(async (id) => {
       const th = await api<{ messages: GMsg[] }>(
         token,
-        `https://gmail.googleapis.com/gmail/v1/users/me/threads/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=To`,
+        `https://gmail.googleapis.com/gmail/v1/users/me/threads/${id}?format=metadata&${headers.map((h) => `metadataHeaders=${h}`).join('&')}`,
       );
       const msgs = th.messages || [];
       const last = msgs[msgs.length - 1];
       if (!last) return;
-      const fromMe = header(last, 'From').toLowerCase().includes(me);
+      const from = emailOf(header(last, 'From'));
+      const fromMe = from === me;
       const ageDays = (now - Number(last.internalDate)) / 86400000;
-      const important = msgs.some((m) => m.labelIds?.includes('IMPORTANT'));
-      const inInbox = last.labelIds?.includes('INBOX');
       let kind: MailItem['kind'] | null = null;
-      if (!fromMe && important && inInbox && ageDays >= 1) kind = 'a_repondre';
-      if (fromMe && ageDays >= 3 && msgs.length >= 1) kind = 'en_attente';
+      if (!fromMe && last.labelIds?.includes('INBOX') && ageDays >= 1 && !isAutomatic(last) && (await isKnown(from))) kind = 'a_repondre';
+      if (fromMe && ageDays >= 3) {
+        const to = `${header(last, 'To')},${header(last, 'Cc')}`.split(',').map(emailOf).filter(Boolean);
+        if (to.some((a) => a !== me)) kind = 'en_attente';
+      }
       if (!kind) return;
-      const first = msgs[0];
       items.push({
         id: last.id,
         threadId: id,
         from: kind === 'en_attente' ? `À : ${cleanFrom(header(last, 'To'))}` : cleanFrom(header(last, 'From')),
-        subject: header(first, 'Subject') || '(sans objet)',
+        subject: header(msgs[0], 'Subject') || '(sans objet)',
         snippet: last.snippet,
         date: new Date(Number(last.internalDate)).toISOString(),
         kind,
@@ -265,7 +309,16 @@ export async function fetchMailFollowUps(token: string): Promise<MailItem[]> {
       });
     }),
   );
+  localStorage.setItem('dayboost.knownContacts', JSON.stringify(known));
   return items.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Archive une conversation dans Gmail (elle quitte la boîte de réception, rien n'est supprimé). */
+export async function archiveThread(token: string, threadId: string) {
+  await api(token, `https://gmail.googleapis.com/gmail/v1/users/me/threads/${threadId}/modify`, {
+    method: 'POST',
+    body: { removeLabelIds: ['INBOX'] },
+  });
 }
 
 /**

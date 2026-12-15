@@ -9,7 +9,7 @@ import { Board, Pill } from './components/Board';
 import { QuickAdd } from './components/QuickAdd';
 import { EventDetail, TaskDetail } from './components/Detail';
 import { Planner } from './components/Planner';
-import { configuredClientId, type MailItem } from './lib/google';
+import { GMAIL_MODIFY, archiveThread, configuredClientId, hasScope, signIn, storedToken, type MailItem } from './lib/google';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: 'jour', label: 'Ma journée', icon: <path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h18v8H3z" /> },
@@ -26,7 +26,7 @@ function Icon({ children }: { children: React.ReactNode }) {
   );
 }
 
-function MailBoard({ mails }: { mails: MailItem[] }) {
+function MailBoard({ mails, onArchive }: { mails: MailItem[]; onArchive: (m: MailItem) => void }) {
   return (
     <section className="board" style={{ ['--group' as string]: 'var(--c-late)' }}>
       <h2 className="board-title">
@@ -34,20 +34,22 @@ function MailBoard({ mails }: { mails: MailItem[] }) {
         <span className="board-count">{mails.length} email{mails.length > 1 ? 's' : ''}</span>
       </h2>
       <div className="board-table">
-        {mails.length === 0 && <p className="board-empty">Aucun email important en attente.</p>}
+        {mails.length === 0 && <p className="board-empty">Aucun email en attente de réponse.</p>}
         {mails.map((m) => {
           const days = daysBetween(m.date.slice(0, 10), todayISO());
           return (
-            <a className="board-row mail-row" key={m.threadId} href={m.link} target="_blank" rel="noreferrer">
-              <span className="cell-title">
+            <div className="board-row suggest-row mail-row" key={m.threadId}>
+              <a className="cell-title" href={m.link} target="_blank" rel="noreferrer" title="Ouvrir l'email dans Gmail">
                 <span className="t">{m.subject}</span>
                 <span className="s">{m.from} · {m.kind === 'a_repondre' ? 'reçu' : 'envoyé'} il y a {days} jour{days > 1 ? 's' : ''}</span>
-              </span>
+              </a>
               <span className="cell-pill"><Pill tone={m.kind === 'a_repondre' ? 'mail' : 'wait'} label={m.kind === 'a_repondre' ? 'À répondre' : 'En attente'} /></span>
-              <span className="cell col-wide">{shortDate(m.date.slice(0, 10))}</span>
-              <span className="cell col-wide prio-none">–</span>
-              <span className="cell col-wide muted">Gmail</span>
-            </a>
+              <span className="cell suggest-when">{shortDate(m.date.slice(0, 10))}</span>
+              <span className="cell suggest-actions">
+                <a className="btn btn-sm btn-primary" href={m.link} target="_blank" rel="noreferrer">{m.kind === 'a_repondre' ? 'Répondre' : 'Relancer'}</a>
+                <button type="button" className="btn btn-sm" onClick={() => onArchive(m)} title="Archive dans Gmail et retire de la liste">Archiver</button>
+              </span>
+            </div>
           );
         })}
       </div>
@@ -190,6 +192,22 @@ export default function App() {
       .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
   }, [g.suggestions, handled]);
   const markHandled = (s: Suggestion) => setHandled((h) => [...h.slice(-300), s.id]);
+  // Emails archivés : retirés de la liste tout de suite, puis archivés dans Gmail.
+  // Si un nouveau message arrive dans la conversation, elle peut revenir.
+  const [hiddenMails, setHiddenMails] = useLocalState<string[]>('dayboost.mails.hidden', []);
+  const [mailError, setMailError] = useState<string | null>(null);
+  const followUps = useMemo(() => g.mails.filter((m) => !hiddenMails.includes(`${m.threadId}:${m.id}`)), [g.mails, hiddenMails]);
+  const archiveMail = async (m: MailItem) => {
+    setMailError(null);
+    setHiddenMails((h) => [...h.slice(-500), `${m.threadId}:${m.id}`]);
+    try {
+      // Le premier archivage demande à Google le droit de modifier Gmail (une seule fois).
+      const token = hasScope(GMAIL_MODIFY) && storedToken() ? storedToken()! : await signIn(false, [GMAIL_MODIFY]);
+      await archiveThread(token, m.threadId);
+    } catch (e) {
+      setMailError(`L'email est retiré de la liste, mais Gmail ne l'a pas archivé : ${(e as Error).message}`);
+    }
+  };
   const starredToTask = (m: MailItem) => {
     const t = newTask({
       title: m.subject.replace(/^((re|tr|fwd?|fw)\s*:\s*)+/i, '').trim() || m.subject,
@@ -318,7 +336,8 @@ export default function App() {
           ))}
         {g.connected && <StarredBoard mails={g.starred} tasks={tasks} onTask={starredToTask} onOpen={(t) => setOpenTaskId(t.id)} />}
         {g.connected && <SuggestionBoard items={suggestions} onTask={suggestionToTask} onDone={markHandled} />}
-        {g.connected && <MailBoard mails={g.mails} />}
+        {mailError && <p className="banner banner-error" role="alert">{mailError}</p>}
+        {g.connected && <MailBoard mails={followUps} onArchive={(m) => void archiveMail(m)} />}
         {g.connected && g.files.length > 0 && (
           <section className="files">
             <h2>Documents récents (Drive)</h2>
