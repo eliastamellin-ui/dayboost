@@ -1,8 +1,8 @@
 import { REPEAT_LABEL } from '../lib/repeat';
 import { useEffect, useRef, useState } from 'react';
 import type { CalEvent, Status, Task } from '../lib/types';
-import { PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSince, progress, statusTone, toneOf, type Row, type Tone } from '../lib/logic';
-import { shortDate, timeOf, todayISO } from '../lib/dates';
+import { eventBadge, eventDay, eventLastDay, eventSpan, eventSub, PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSince, progress, statusTone, toneOf, type Row, type Tone } from '../lib/logic';
+import { shortDate, todayISO } from '../lib/dates';
 import { TaskIcon, taskIconId } from './TaskIcon';
 
 export function Pill({ tone, label }: { tone: Tone; label: string }) {
@@ -208,13 +208,13 @@ export function Board({
                   <TaskIcon id="agenda" />
                   <span className="txt">
                     <span className="t">{r.event.title}</span>
-                    <span className="s">
-                      {r.event.allDay ? 'Toute la journée' : `${timeOf(r.event.start)} – ${timeOf(r.event.end)}`} · Agenda
-                    </span>
+                    <span className="s">{eventSub(r.event, r.day)}</span>
                   </span>
                 </button>
-                <span role="cell" className="cell-pill"><Pill tone="event" label="RDV" /></span>
-                <span role="cell" className="cell col-wide">{shortDate(r.event.start.slice(0, 10))}</span>
+                <span role="cell" className="cell-pill"><Pill tone="event" label={eventBadge(r.event, r.day)} /></span>
+                <span role="cell" className="cell col-wide">
+                  {eventSpan(r.event) > 1 ? `→ ${shortDate(eventLastDay(r.event))}` : shortDate(eventDay(r.event))}
+                </span>
                 <span role="cell" className="cell col-wide prio-none">–</span>
                 <span role="cell" className="cell col-wide muted">Agenda</span>
               </div>

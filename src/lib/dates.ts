@@ -19,6 +19,12 @@ const MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
+/** « sam. 19 déc. » */
+export const dayMonth = (iso: string) => {
+  const d = fromISODate(iso);
+  return `${JOURS[d.getDay()].slice(0, 3)}. ${d.getDate()} ${MOIS_COURTS[d.getMonth()]}`;
+};
+
 export const longDate = (d: Date) => `${cap(JOURS[d.getDay()])} ${d.getDate()} ${MOIS[d.getMonth()]}`;
 
 export const daysBetween = (a: string, b: string) =>

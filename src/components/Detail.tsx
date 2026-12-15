@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { CalEvent, Priority, Repeat, Status, Task, TaskLink } from '../lib/types';
 import { REPEAT_CHOICES, REPEAT_LABEL, nextOccurrence } from '../lib/repeat';
-import { PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSteps, progress, toneOf } from '../lib/logic';
-import { longDate, fromISODate, shortDate, timeOf, todayISO } from '../lib/dates';
+import { eventBadge, eventDay, eventWhen, PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSteps, progress, toneOf } from '../lib/logic';
+import { shortDate, todayISO } from '../lib/dates';
 import { newTask, uid } from '../lib/store';
 import { Pill } from './Board';
 import { IconGlyph, taskIconId } from './TaskIcon';
@@ -345,15 +345,14 @@ export function TaskDetail({
 }
 
 export function EventDetail({ event, onClose, onCreateTask }: { event: CalEvent; onClose: () => void; onCreateTask: (t: Task) => void }) {
-  const day = longDate(fromISODate(event.start.slice(0, 10)));
   return (
     <Drawer title={`Rendez-vous : ${event.title}`} onClose={onClose}>
       <div className="detail">
         <h2 className="detail-title static">{event.title}</h2>
-        <div className="detail-badges"><Pill tone="event" label="RDV" /><span className="chip">{event.calendar}</span></div>
+        <div className="detail-badges"><Pill tone="event" label={eventBadge(event)} /><span className="chip">{event.calendar}</span></div>
         <dl className="facts">
           <dt>Quand</dt>
-          <dd>{day}{event.allDay ? ', toute la journée' : `, ${timeOf(event.start)} – ${timeOf(event.end)}`}</dd>
+          <dd>{eventWhen(event)}</dd>
           {event.location && (<><dt>Où</dt><dd>{event.location}</dd></>)}
         </dl>
         {event.description && <p className="event-desc">{event.description.replace(/<[^>]+>/g, ' ')}</p>}
@@ -363,7 +362,7 @@ export function EventDetail({ event, onClose, onCreateTask }: { event: CalEvent;
             type="button"
             className="btn btn-primary"
             onClick={() => {
-              onCreateTask(newTask({ title: `Préparer : ${event.title}`, date: event.start.slice(0, 10), category: 'Agenda' }));
+              onCreateTask(newTask({ title: `Préparer : ${event.title}`, date: eventDay(event), category: 'Agenda' }));
               onClose();
             }}
           >

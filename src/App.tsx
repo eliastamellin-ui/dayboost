@@ -3,7 +3,7 @@ import type { CalEvent, Status, Task, View } from './lib/types';
 import { newTask, useLocalState, useTasks } from './lib/store';
 import { calendarTemplateUrl, type Suggestion } from './lib/suggest';
 import { useGoogle } from './lib/useGoogle';
-import { dayGroups, dayProgress, eventDay, type Row } from './lib/logic';
+import { dayGroups, dayProgress, eventCovers, type Row } from './lib/logic';
 import { addDays, daysBetween, fromISODate, longDate, shortDate, timeOf, toISODate, todayISO } from './lib/dates';
 import { Board, Pill } from './components/Board';
 import { QuickAdd } from './components/QuickAdd';
@@ -611,7 +611,7 @@ export default function App() {
         {!g.connected && <p className="banner">Connecte Google Agenda dans les Réglages pour voir tes rendez-vous ici.</p>}
         {days.map((d, i) => {
           const rows: Row[] = [
-            ...g.events.filter((e) => eventDay(e) === d).map((event) => ({ kind: 'event' as const, event })),
+            ...g.events.filter((e) => eventCovers(e, d)).map((event) => ({ kind: 'event' as const, event, day: d })),
             ...tasks.filter((t) => t.date === d || t.deadline === d).map((task) => ({ kind: 'task' as const, task })),
           ];
           if (rows.length === 0 && i > 0) return null;
