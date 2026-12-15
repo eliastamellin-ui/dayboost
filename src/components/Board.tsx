@@ -1,5 +1,5 @@
 import { REPEAT_LABEL } from '../lib/repeat';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CalEvent, Status, Task } from '../lib/types';
 import { PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSince, progress, statusTone, toneOf, type Row, type Tone } from '../lib/logic';
 import { shortDate, timeOf, todayISO } from '../lib/dates';
@@ -59,6 +59,50 @@ function StatusCell({ task, onStatus }: { task: Task; onStatus: (s: Status) => v
   );
 }
 
+
+/** Mise en page téléphone : pas de cases, la sélection se fait par appui long (comme Gmail). */
+const isPhone = () => window.matchMedia('(max-width: 860px)').matches;
+
+/** Appui long (≈ 0,45 s) au doigt sur une ligne. Le toucher qui suit l'appui long n'ouvre pas la tâche. */
+function useLongPress(onLongPress: (id: string) => void) {
+  const timer = useRef<number | undefined>(undefined);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const fired = useRef(false);
+  const cancel = () => {
+    window.clearTimeout(timer.current);
+    start.current = null;
+  };
+  const bind = (id: string) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType !== 'touch' || !isPhone()) return;
+      fired.current = false;
+      start.current = { x: e.clientX, y: e.clientY };
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => {
+        fired.current = true;
+        start.current = null;
+        navigator.vibrate?.(12);
+        onLongPress(id);
+      }, 450);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (start.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 10) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+    onContextMenu: (e: React.MouseEvent) => {
+      if (isPhone()) e.preventDefault();
+    },
+  });
+  /** true si ce clic est celui qui termine un appui long (à ignorer) */
+  const consume = () => {
+    const f = fired.current;
+    fired.current = false;
+    return f;
+  };
+  return { bind, consume };
+}
+
 function taskSub(t: Task) {
   const parts: string[] = [];
   if (t.time) parts.push(t.time);
@@ -104,6 +148,14 @@ export function Board({
   const taskIds = rows.flatMap((r) => (r.kind === 'task' ? [r.task.id] : []));
   const allOn = taskIds.length > 0 && taskIds.every((id) => selected.has(id));
   const someOn = taskIds.some((id) => selected.has(id));
+  const selecting = selected.size > 0;
+  const press = useLongPress((id) => onSelect([id], true));
+  /** Toucher une tâche : en mode sélection sur téléphone, on l'ajoute ou la retire ; sinon on ouvre sa fiche. */
+  const activate = (t: Task) => {
+    if (press.consume()) return;
+    if (selecting && isPhone()) onSelect([t.id], !selected.has(t.id));
+    else onOpenTask(t);
+  };
   return (
     <section className="board" style={{ ['--group' as string]: color }}>
       <h2 className="board-title">
@@ -167,7 +219,7 @@ export function Board({
                 <span role="cell" className="cell col-wide muted">Agenda</span>
               </div>
             ) : (
-              <div className={`board-row selectable clickable ${dayCol ? 'with-day' : ''} ${selected.has(r.task.id) ? 'is-selected' : ''}`} role="row" key={r.task.id} onClick={() => onOpenTask(r.task)}>
+              <div className={`board-row selectable clickable ${dayCol ? 'with-day' : ''} ${selected.has(r.task.id) ? 'is-selected' : ''}`} role="row" key={r.task.id} onClick={() => activate(r.task)} {...press.bind(r.task.id)}>
                 <span role="cell" className="cell-check" onClick={(e) => e.stopPropagation()}>
                   <input
                     type="checkbox"
@@ -193,8 +245,8 @@ export function Board({
                     </button>
                   ) : null}
                 </span>
-                <button type="button" className="cell-title" role="cell" onClick={() => onOpenTask(r.task)}>
-                  <TaskIcon id={taskIconId(r.task)} />
+                <button type="button" className="cell-title" role="cell" aria-pressed={selecting && isPhone() ? selected.has(r.task.id) : undefined}>
+                  <TaskIcon id={taskIconId(r.task)} checked={selected.has(r.task.id)} />
                   <span className="txt">
                     <span className={`t ${r.task.status === 'fait' ? 'done' : ''} ${dayCol && r.task.dayDone === today ? 'day-done' : ''}`}>{r.task.title}</span>
                     <span className="s">{taskSub(r.task)}</span>

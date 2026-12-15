@@ -28,10 +28,16 @@ export function IconGlyph({ id, size = 21 }: { id: IconId; size?: number }) {
 
 export const taskIconId = (t: Pick<Task, 'title' | 'category' | 'icon'>): IconId => t.icon || iconFor(t.title, t.category);
 
-export function TaskIcon({ id }: { id: IconId }) {
+/** checked : sur téléphone, l'icône devient une coche quand la tâche est sélectionnée (comme Gmail). */
+export function TaskIcon({ id, checked }: { id: IconId; checked?: boolean }) {
   return (
-    <span className="task-icon">
+    <span className={`task-icon ${checked ? 'checked' : ''}`}>
       <IconGlyph id={id} />
+      {checked && (
+        <svg className="task-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M5 12.5l4.5 4.5L19 7" />
+        </svg>
+      )}
     </span>
   );
 }
