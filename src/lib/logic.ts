@@ -1,5 +1,5 @@
 import type { CalEvent, Priority, Status, Task } from './types';
-import { daysBetween, todayISO } from './dates';
+import { addDays, dayMonth, daysBetween, fromISODate, longDate, timeOf, toISODate, todayISO } from './dates';
 
 export const STATUS_LABEL: Record<Status, string> = {
   a_faire: 'À faire',
@@ -80,12 +80,83 @@ export function isLongTerm(t: Task, today = todayISO()) {
 
 export type Row =
   | { kind: 'task'; task: Task }
-  | { kind: 'event'; event: CalEvent };
+  /** day : le jour affiché (pour « jour 3 sur 8 » d'un événement de plusieurs jours) */
+  | { kind: 'event'; event: CalEvent; day?: string };
 
-export const eventDay = (e: CalEvent) => e.start.slice(0, 10);
+// ---------- Rendez-vous ----------
+
+/** Jour local de début (YYYY-MM-DD). */
+export const eventDay = (e: CalEvent) => (e.allDay ? e.start.slice(0, 10) : toISODate(new Date(e.start)));
+
+/** Dernier jour couvert (Google donne une fin exclusive pour les journées entières ; une fin à minuit ne compte pas). */
+export function eventLastDay(e: CalEvent): string {
+  if (!e.end) return eventDay(e);
+  if (e.allDay) {
+    const last = toISODate(addDays(fromISODate(e.end), -1));
+    return last < eventDay(e) ? eventDay(e) : last;
+  }
+  const end = new Date(e.end);
+  // Un rendez-vous de moins de 24 h (ex. 23:30 – 00:15) reste sur son jour de début.
+  if (end.getTime() - new Date(e.start).getTime() < 86400000) return eventDay(e);
+  let last = toISODate(end);
+  if (end.getHours() === 0 && end.getMinutes() === 0 && last > eventDay(e)) last = toISODate(addDays(end, -1));
+  return last;
+}
+
+/** Nombre de jours couverts (1 pour un rendez-vous dans la journée). */
+export const eventSpan = (e: CalEvent) => daysBetween(eventDay(e), eventLastDay(e)) + 1;
+
+export const eventCovers = (e: CalEvent, day: string) => eventDay(e) <= day && day <= eventLastDay(e);
+
+function duration(e: CalEvent) {
+  const mins = Math.round((new Date(e.end).getTime() - new Date(e.start).getTime()) / 60000);
+  if (!(mins > 0)) return '';
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m ? `${h} h ${String(m).padStart(2, '0')}` : `${h} h`;
+}
+
+/** Texte de la pastille : l'heure, « Journée », « 8 jours » ou « Jour 3/8 ». */
+export function eventBadge(e: CalEvent, day?: string): string {
+  const n = eventSpan(e);
+  if (n > 1) return day && eventCovers(e, day) && day !== eventDay(e) ? `Jour ${daysBetween(eventDay(e), day) + 1}/${n}` : `${n} jours`;
+  return e.allDay ? 'Journée' : timeOf(e.start);
+}
+
+/** Ligne de détail sous le titre. */
+export function eventSub(e: CalEvent, day?: string): string {
+  const n = eventSpan(e);
+  const parts: string[] = [];
+  if (n > 1) {
+    parts.push(`Du ${dayMonth(eventDay(e))}${e.allDay ? '' : ` ${timeOf(e.start)}`} au ${dayMonth(eventLastDay(e))}${e.allDay ? '' : ` ${timeOf(e.end)}`}`);
+    if (day && eventCovers(e, day)) parts.push(`jour ${daysBetween(eventDay(e), day) + 1} sur ${n}`);
+    else parts.push(`${n} jours`);
+  } else if (e.allDay) parts.push('Toute la journée');
+  else {
+    parts.push(`${timeOf(e.start)} – ${timeOf(e.end)}`);
+    const d = duration(e);
+    if (d) parts.push(d);
+  }
+  parts.push(e.location || 'Agenda');
+  return parts.join(' · ');
+}
+
+/** Phrase complète pour la fiche du rendez-vous. */
+export function eventWhen(e: CalEvent): string {
+  const n = eventSpan(e);
+  const first = longDate(fromISODate(eventDay(e)));
+  if (n > 1) {
+    const last = longDate(fromISODate(eventLastDay(e))).toLowerCase();
+    return `Du ${first.toLowerCase()}${e.allDay ? '' : ` à ${timeOf(e.start)}`} au ${last}${e.allDay ? '' : ` à ${timeOf(e.end)}`} (${n} jours)`;
+  }
+  if (e.allDay) return `${first}, toute la journée`;
+  const d = duration(e);
+  return `${first}, ${timeOf(e.start)} – ${timeOf(e.end)}${d ? ` (${d})` : ''}`;
+}
 
 const sortKey = (r: Row) =>
-  r.kind === 'event' ? (r.event.allDay ? '00:00' : r.event.start.slice(11, 16)) : r.task.time || '99:99';
+  r.kind === 'event' ? (r.event.allDay || (r.day && r.day !== eventDay(r.event)) ? '00:00' : timeOf(r.event.start)) : r.task.time || '99:99';
 
 export interface Group {
   id: string;
@@ -118,7 +189,7 @@ export function dayGroups(tasks: Task[], events: CalEvent[], today = todayISO())
   );
   const todayTasks = take((t) => t.date === today);
   const todayRows: Row[] = [
-    ...events.filter((e) => eventDay(e) === today).map((event) => ({ kind: 'event' as const, event })),
+    ...events.filter((e) => eventCovers(e, today)).map((event) => ({ kind: 'event' as const, event, day: today })),
     ...todayTasks.map((task) => ({ kind: 'task' as const, task })),
   ].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
 
@@ -128,7 +199,7 @@ export function dayGroups(tasks: Task[], events: CalEvent[], today = todayISO())
     return n > 0 && n <= 7;
   });
   const weekRows: Row[] = [
-    ...weekEvents.map((event) => ({ kind: 'event' as const, event })),
+    ...weekEvents.map((event) => ({ kind: 'event' as const, event, day: eventDay(event) })),
     ...week.map((task) => ({ kind: 'task' as const, task })),
   ].sort((a, b) => {
     const da = a.kind === 'event' ? eventDay(a.event) : a.task.date!;
