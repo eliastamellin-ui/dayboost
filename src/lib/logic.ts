@@ -5,8 +5,14 @@ export const STATUS_LABEL: Record<Status, string> = {
   a_faire: 'À faire',
   en_cours: 'En cours',
   bloque: 'Bloqué',
-  fait: 'Fait',
+  fait: 'Terminé',
 };
+
+/** Les statuts proposés, dans l'ordre. */
+export const STATUS_CHOICES: Status[] = ['a_faire', 'en_cours', 'fait'];
+
+export const statusTone = (s: Status): Tone =>
+  s === 'fait' ? 'done' : s === 'en_cours' ? 'progress' : s === 'bloque' ? 'blocked' : 'todo';
 
 export const PRIORITY_LABEL: Record<NonNullable<Priority>, string> = {
   haute: 'Haute',
@@ -18,7 +24,7 @@ export const PRIORITY_LABEL: Record<NonNullable<Priority>, string> = {
 export type Tone = 'done' | 'progress' | 'late' | 'blocked' | 'todo' | 'event' | 'mail' | 'wait';
 
 export const TONE_LABEL_DEFAULT: Record<Tone, string> = {
-  done: 'Fait',
+  done: 'Terminé',
   progress: 'En cours',
   late: 'En retard',
   blocked: 'Bloqué',
@@ -39,17 +45,19 @@ export function isLate(t: Task, today = todayISO()): boolean {
   return lateSteps(t, today).length > 0;
 }
 
+/** La case de statut montre toujours le statut choisi ; le retard s'affiche dans la colonne Échéance. */
+/** La plus ancienne date dépassée (jour prévu, deadline ou étape), pour afficher « En retard · hier ». */
+export function lateSince(t: Task, today = todayISO()): string | undefined {
+  const dates = [t.date, t.deadline, ...lateSteps(t, today).map((s) => s.date)].filter((d): d is string => !!d && d < today);
+  return dates.sort()[0];
+}
+
 export function toneOf(t: Task): Tone {
-  if (t.status === 'fait') return 'done';
-  if (isLate(t)) return 'late';
-  if (t.status === 'bloque') return 'blocked';
-  if (t.status === 'en_cours') return 'progress';
-  return 'todo';
+  return statusTone(t.status);
 }
 
 export function labelOf(t: Task): string {
-  const tone = toneOf(t);
-  return tone === 'late' ? 'En retard' : STATUS_LABEL[t.status];
+  return STATUS_LABEL[t.status];
 }
 
 export function progress(t: Task) {

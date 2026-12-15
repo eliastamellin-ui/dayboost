@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { CalEvent, Priority, Status, Task } from '../lib/types';
-import { PRIORITY_LABEL, STATUS_LABEL, labelOf, lateSteps, progress, toneOf } from '../lib/logic';
+import { PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSteps, progress, toneOf } from '../lib/logic';
 import { longDate, fromISODate, shortDate, timeOf } from '../lib/dates';
 import { newTask, uid } from '../lib/store';
 import { Pill } from './Board';
@@ -60,6 +60,7 @@ export function TaskDetail({
         <textarea id="d-title" className="detail-title" rows={1} value={t.title} onChange={(e) => update({ title: e.target.value })} />
         <div className="detail-badges">
           <Pill tone={toneOf(t)} label={labelOf(t)} />
+          {isLate(t) && <Pill tone="late" label="En retard" />}
           {t.source && <span className="chip">Importée de Google Tasks · {t.source.listTitle}</span>}
         </div>
 
@@ -67,7 +68,7 @@ export function TaskDetail({
           <label>
             Statut
             <select value={t.status} onChange={(e) => update({ status: e.target.value as Status })}>
-              {(Object.keys(STATUS_LABEL) as Status[]).map((s) => (
+              {STATUS_CHOICES.map((s) => (
                 <option key={s} value={s}>{STATUS_LABEL[s]}</option>
               ))}
             </select>

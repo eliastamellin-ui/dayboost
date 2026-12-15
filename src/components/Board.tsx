@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { CalEvent, Status, Task } from '../lib/types';
-import { PRIORITY_LABEL, STATUS_LABEL, labelOf, progress, toneOf, type Row, type Tone } from '../lib/logic';
+import { PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSince, progress, statusTone, toneOf, type Row, type Tone } from '../lib/logic';
 import { shortDate, timeOf } from '../lib/dates';
 
 export function Pill({ tone, label }: { tone: Tone; label: string }) {
@@ -37,12 +37,12 @@ function StatusCell({ task, onStatus }: { task: Task; onStatus: (s: Status) => v
       </button>
       {open && (
         <div className="status-menu" role="menu" onClick={(e) => e.stopPropagation()}>
-          {(Object.keys(STATUS_LABEL) as Status[]).map((s) => (
+          {STATUS_CHOICES.map((s) => (
             <button
               key={s}
               type="button"
               role="menuitem"
-              className={`pill tone-${s === 'fait' ? 'done' : s === 'en_cours' ? 'progress' : s === 'bloque' ? 'blocked' : 'todo'}`}
+              className={`pill tone-${statusTone(s)}`}
               onClick={() => {
                 onStatus(s);
                 setOpen(false);
@@ -129,7 +129,9 @@ export function Board({
                 <span role="cell" className="cell-pill">
                   <StatusCell task={r.task} onStatus={(s) => onStatus(r.task, s)} />
                 </span>
-                <span role="cell" className="cell col-wide">{shortDate(r.task.deadline || r.task.date) || '–'}</span>
+                <span role="cell" className={`cell col-wide ${isLate(r.task) ? 'cell-late' : ''}`}>
+                  {isLate(r.task) ? `En retard · ${shortDate(lateSince(r.task)).toLowerCase()}` : shortDate(r.task.deadline || r.task.date) || '–'}
+                </span>
                 <span role="cell" className={`cell col-wide prio-${r.task.priority || 'none'}`}>
                   {r.task.priority ? PRIORITY_LABEL[r.task.priority] : '–'}
                 </span>

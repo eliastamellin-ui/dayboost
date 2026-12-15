@@ -128,6 +128,7 @@ a { color: var(--primary); }
 .prio-moyenne { color: #1d1540; background: #b9adf6 !important; font-weight: 800; }
 .prio-basse { color: #2b2160; background: #e4dffc !important; }
 .prio-none { color: var(--ink-2); }
+.cell-late { color: #a3191f; font-weight: 800; }
 
 .files h2 { font-size: 15px; margin: 8px 0; color: var(--ink-2); }
 .files ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }

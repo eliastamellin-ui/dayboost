@@ -63,7 +63,7 @@ function Summary({ rows }: { rows: Row[] }) {
   }
   const total = rows.length || 1;
   const parts = [
-    ['done', tones.done, 'fait'],
+    ['done', tones.done, 'terminé'],
     ['progress', tones.progress, 'en cours'],
     ['event', tones.event, 'RDV'],
     ['todo', tones.todo, 'à faire'],
