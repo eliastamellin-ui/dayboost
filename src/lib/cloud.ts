@@ -108,10 +108,13 @@ async function drive<T>(token: string, url: string, init?: RequestInit): Promise
   return (res.status === 204 ? null : res.json()) as Promise<T>;
 }
 
+async function findFileMeta(token: string): Promise<{ id: string; modifiedTime: string } | null> {
+  const q = new URLSearchParams({ spaces: 'appDataFolder', q: `name='${FILE}'`, fields: 'files(id,modifiedTime)', pageSize: '1' });
+  const r = await drive<{ files?: { id: string; modifiedTime: string }[] }>(token, `https://www.googleapis.com/drive/v3/files?${q}`);
+  return r.files?.[0] || null;
+}
 async function findFile(token: string): Promise<string | null> {
-  const q = new URLSearchParams({ spaces: 'appDataFolder', q: `name='${FILE}'`, fields: 'files(id)', pageSize: '1' });
-  const r = await drive<{ files?: { id: string }[] }>(token, `https://www.googleapis.com/drive/v3/files?${q}`);
-  return r.files?.[0]?.id || null;
+  return (await findFileMeta(token))?.id || null;
 }
 
 async function download(token: string, id: string): Promise<CloudData> {
@@ -160,19 +163,28 @@ export async function enableCloud(token: string, mode: 'upload' | 'download') {
 }
 
 let running: Promise<void> | null = null;
+let lastRemote = '';
+let lastLocal = '';
 /** Synchro courante : fusionne cet appareil et le Drive, puis enregistre le résultat des deux côtés. */
 export function syncCloud(token: string): Promise<void> {
   if (!cloudEnabled()) return Promise.resolve();
   if (running) return running;
   running = (async () => {
-    const id = await findFile(token);
+    const meta = await findFileMeta(token);
+    const id = meta?.id || null;
     const local = snapshot();
+    // Rien n'a changé ni ici ni dans le Drive depuis la dernière synchro : on s'arrête là (1 seul petit appel).
+    const localHash = JSON.stringify({ ...local, savedAt: '' });
+    if (meta && meta.modifiedTime === lastRemote && localHash === lastLocal) return;
     const remote = id ? await download(token, id) : null;
     const merged = remote ? merge(local, remote) : local;
     const strip = (d: CloudData) => JSON.stringify({ ...d, savedAt: '' });
     if (remote && strip(merged) !== strip({ ...local, tasks: local.tasks })) apply(merged);
     if (!remote || strip(merged) !== strip(remote)) await upload(token, id, merged);
+    lastRemote = (await findFileMeta(token))?.modifiedTime || '';
+    lastLocal = JSON.stringify({ ...snapshot(), savedAt: '' });
     localStorage.setItem(LAST, new Date().toISOString());
+    window.dispatchEvent(new CustomEvent('dayboost:local', { detail: LAST }));
   })().finally(() => {
     running = null;
   });

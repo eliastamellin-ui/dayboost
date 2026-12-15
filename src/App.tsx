@@ -236,6 +236,7 @@ export default function App() {
   const [clientId, setClientId] = useState(configuredClientId());
   // Synchro entre appareils (Google Drive, dossier caché de l'app)
   const [cloudOn, setCloudOn] = useState(cloudEnabled);
+  const [, setCloudTick] = useState(0);
   const [cloudMsg, setCloudMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [cloudChoice, setCloudChoice] = useState<{ token: string; tasks: number; savedAt?: string } | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
@@ -346,14 +347,39 @@ export default function App() {
       const token = storedToken();
       if (token && hasScope(DRIVE_APPDATA)) syncCloud(token).catch(() => {});
     };
-    const id = window.setTimeout(go, 4000);
-    const onVis = () => document.visibilityState === 'visible' && go();
-    document.addEventListener('visibilitychange', onVis);
-    return () => {
-      window.clearTimeout(id);
-      document.removeEventListener('visibilitychange', onVis);
-    };
+    const id = window.setTimeout(go, 3000);
+    return () => window.clearTimeout(id);
   }, [cloudOn, tasks, handled, hiddenMails]);
+  // Récupère les changements de l'autre appareil : toutes les 30 s tant que l'app est à l'écran, et dès qu'on y revient.
+  useEffect(() => {
+    if (!cloudOn) return;
+    const go = () => {
+      if (document.visibilityState !== 'visible') return;
+      const token = storedToken();
+      if (token && hasScope(DRIVE_APPDATA)) syncCloud(token).then(() => setCloudTick((n) => n + 1)).catch(() => {});
+    };
+    go();
+    const id = window.setInterval(go, 30_000);
+    document.addEventListener('visibilitychange', go);
+    window.addEventListener('focus', go);
+    window.addEventListener('online', go);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', go);
+      window.removeEventListener('focus', go);
+      window.removeEventListener('online', go);
+    };
+  }, [cloudOn]);
+  // L'accès Google dure 1 heure (sans serveur, pas d'accès permanent possible) : quand il a expiré,
+  // la première fois que tu touches l'écran, DayBoost le renouvelle tout seul puis resynchronise.
+  useEffect(() => {
+    if (!g.connected) return;
+    const onTouch = () => {
+      if (!storedToken()) void g.sync();
+    };
+    window.addEventListener('pointerdown', onTouch, true);
+    return () => window.removeEventListener('pointerdown', onTouch, true);
+  }, [g.connected, g.sync]);
   const starredToTask = (m: MailItem) => {
     const t = newTask({
       title: m.subject.replace(/^((re|tr|fwd?|fw)\s*:\s*)+/i, '').trim() || m.subject,
