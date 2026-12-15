@@ -7,6 +7,8 @@ const SEEDED = 'dayboost.seeded';
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
+const DELETED_KEY = 'dayboost.deletedSources';
+
 export function newTask(partial: Partial<Task> = {}): Task {
   const now = new Date().toISOString();
   return {
@@ -96,7 +98,19 @@ export function useTasks() {
     setTasks((all) => (all.some((x) => x.id === t.id) ? all.map((x) => (x.id === t.id ? stamped : x)) : [stamped, ...all]));
   }, []);
 
-  const remove = useCallback((id: string) => setTasks((all) => all.filter((x) => x.id !== id)), []);
+  /** Supprime une ou plusieurs tâches. Une tâche venue de Google Tasks est notée pour ne pas revenir à la prochaine synchro. */
+  const removeMany = useCallback((ids: string[]) => {
+    const drop = new Set(ids);
+    setTasks((all) => {
+      const gone = all.filter((x) => drop.has(x.id) && x.source).map((x) => x.source!.id);
+      if (gone.length) {
+        const prev = JSON.parse(localStorage.getItem(DELETED_KEY) || '[]') as string[];
+        localStorage.setItem(DELETED_KEY, JSON.stringify([...prev, ...gone].slice(-2000)));
+      }
+      return all.filter((x) => !drop.has(x.id));
+    });
+  }, []);
+  const remove = useCallback((id: string) => removeMany([id]), [removeMany]);
 
   const removeSamples = useCallback(() => setTasks((all) => all.filter((x) => !x.sample)), []);
 
@@ -105,8 +119,10 @@ export function useTasks() {
     let added = 0;
     setTasks((all) => {
       const bySource = new Map(all.filter((t) => t.source).map((t) => [t.source!.id, t]));
+      const deleted = new Set(JSON.parse(localStorage.getItem(DELETED_KEY) || '[]') as string[]);
       const next = [...all];
       for (const g of incoming) {
+        if (deleted.has(g.source!.id)) continue;
         const existing = bySource.get(g.source!.id);
         if (!existing) {
           next.unshift(g);
@@ -121,7 +137,7 @@ export function useTasks() {
     return added;
   }, []);
 
-  return { tasks, upsert, remove, removeSamples, mergeGoogleTasks };
+  return { tasks, upsert, remove, removeMany, removeSamples, mergeGoogleTasks };
 }
 
 export function useLocalState<T>(key: string, initial: T) {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { CalEvent, Status, Task, View } from './lib/types';
 import { newTask, useLocalState, useTasks } from './lib/store';
 import { calendarTemplateUrl, type Suggestion } from './lib/suggest';
@@ -128,7 +128,7 @@ function Summary({ rows }: { rows: Row[] }) {
 }
 
 export default function App() {
-  const { tasks, upsert, remove, removeSamples, mergeGoogleTasks } = useTasks();
+  const { tasks, upsert, remove, removeMany, removeSamples, mergeGoogleTasks } = useTasks();
   const g = useGoogle(mergeGoogleTasks);
   const [view, setView] = useState<View>('jour');
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
@@ -165,7 +165,37 @@ export default function App() {
 
   const setStatus = (t: Task, s: Status) => upsert({ ...t, status: s });
   const add = (t: Task) => upsert(t);
-  const boardProps = { onOpenTask: (t: Task) => setOpenTaskId(t.id), onOpenEvent: setOpenEvent, onStatus: setStatus };
+  // Sélection multiple (cases à cocher) pour supprimer plusieurs tâches d'un coup.
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const onSelect = (ids: string[], on: boolean) => {
+    setConfirmDelete(false);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  };
+  const clearSelection = () => {
+    setSelected(new Set());
+    setConfirmDelete(false);
+  };
+  const deleteSelected = () => {
+    removeMany([...selected]);
+    clearSelection();
+  };
+  useEffect(() => {
+    if (selected.size === 0) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !openTaskId && !openEvent && clearSelection();
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [selected.size, openTaskId, openEvent]);
+  // Une tâche supprimée ailleurs (fiche détail) sort de la sélection.
+  const selectedCount = tasks.filter((t) => selected.has(t.id)).length;
+  const boardProps = { onOpenTask: (t: Task) => setOpenTaskId(t.id), onOpenEvent: setOpenEvent, onStatus: setStatus, selected, onSelect };
 
   const header = (title: string, sub: string) => (
     <header className="page-head">
@@ -335,6 +365,23 @@ export default function App() {
         ))}
       </nav>
       <main className="main">{content}</main>
+      {selectedCount > 0 && (
+        <div className="select-bar" role="region" aria-label="Sélection">
+          <span className="select-count">{selectedCount} tâche{selectedCount > 1 ? 's' : ''} sélectionnée{selectedCount > 1 ? 's' : ''}</span>
+          {confirmDelete ? (
+            <>
+              <span className="select-warn">Supprimer définitivement ?</span>
+              <button type="button" className="btn btn-sm btn-danger" onClick={deleteSelected}>Oui, supprimer</button>
+              <button type="button" className="btn btn-sm" onClick={() => setConfirmDelete(false)}>Non</button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="btn btn-sm btn-danger" onClick={() => setConfirmDelete(true)}>Supprimer</button>
+              <button type="button" className="btn btn-sm" onClick={clearSelection}>Annuler</button>
+            </>
+          )}
+        </div>
+      )}
       {openTask && <TaskDetail task={openTask} categories={categories} onSave={upsert} onDelete={remove} onClose={() => setOpenTaskId(null)} />}
       {openEvent && <EventDetail event={openEvent} onClose={() => setOpenEvent(null)} onCreateTask={(t) => { upsert(t); setOpenTaskId(t.id); }} />}
     </div>

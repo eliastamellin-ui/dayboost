@@ -75,6 +75,8 @@ export function Board({
   onOpenEvent,
   onStatus,
   empty,
+  selected,
+  onSelect,
 }: {
   title: string;
   color: string;
@@ -83,8 +85,13 @@ export function Board({
   onOpenEvent: (e: CalEvent) => void;
   onStatus: (t: Task, s: Status) => void;
   empty?: string;
+  selected: Set<string>;
+  onSelect: (ids: string[], on: boolean) => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
+  const taskIds = rows.flatMap((r) => (r.kind === 'task' ? [r.task.id] : []));
+  const allOn = taskIds.length > 0 && taskIds.every((id) => selected.has(id));
+  const someOn = taskIds.some((id) => selected.has(id));
   return (
     <section className="board" style={{ ['--group' as string]: color }}>
       <h2 className="board-title">
@@ -98,7 +105,20 @@ export function Board({
       </h2>
       {!collapsed && (
         <div className="board-table" role="table" aria-label={title}>
-          <div className="board-row board-head" role="row">
+          <div className="board-row selectable board-head" role="row">
+            <span role="columnheader" className="cell-check">
+              {taskIds.length > 0 && (
+                <input
+                  type="checkbox"
+                  checked={allOn}
+                  ref={(el) => {
+                    if (el) el.indeterminate = someOn && !allOn;
+                  }}
+                  onChange={() => onSelect(taskIds, !allOn)}
+                  aria-label={`Tout sélectionner : ${title}`}
+                />
+              )}
+            </span>
             <span role="columnheader">Élément</span>
             <span role="columnheader">Statut</span>
             <span role="columnheader" className="col-wide">Échéance</span>
@@ -108,7 +128,8 @@ export function Board({
           {rows.length === 0 && <p className="board-empty">{empty || 'Rien ici pour le moment.'}</p>}
           {rows.map((r) =>
             r.kind === 'event' ? (
-              <div className="board-row clickable" role="row" key={'e' + r.event.id} onClick={() => onOpenEvent(r.event)}>
+              <div className="board-row selectable clickable" role="row" key={'e' + r.event.id} onClick={() => onOpenEvent(r.event)}>
+                <span role="cell" className="cell-check" />
                 <button type="button" className="cell-title" role="cell" onClick={() => onOpenEvent(r.event)}>
                   <span className="t">{r.event.title}</span>
                   <span className="s">
@@ -121,7 +142,15 @@ export function Board({
                 <span role="cell" className="cell col-wide muted">Agenda</span>
               </div>
             ) : (
-              <div className="board-row clickable" role="row" key={r.task.id} onClick={() => onOpenTask(r.task)}>
+              <div className={`board-row selectable clickable ${selected.has(r.task.id) ? 'is-selected' : ''}`} role="row" key={r.task.id} onClick={() => onOpenTask(r.task)}>
+                <span role="cell" className="cell-check" onClick={(e) => e.stopPropagation()}>
+                  <input
+                    type="checkbox"
+                    checked={selected.has(r.task.id)}
+                    onChange={(e) => onSelect([r.task.id], e.target.checked)}
+                    aria-label={`Sélectionner : ${r.task.title}`}
+                  />
+                </span>
                 <button type="button" className="cell-title" role="cell" onClick={() => onOpenTask(r.task)}>
                   <span className={`t ${r.task.status === 'fait' ? 'done' : ''}`}>{r.task.title}</span>
                   <span className="s">{taskSub(r.task)}</span>
