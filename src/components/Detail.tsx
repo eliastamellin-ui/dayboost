@@ -4,6 +4,14 @@ import { PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateStep
 import { longDate, fromISODate, shortDate, timeOf } from '../lib/dates';
 import { newTask, uid } from '../lib/store';
 import { Pill } from './Board';
+import { linksFromText, mailLinkOf, pickLinks, threadIdOf } from '../lib/links';
+import { fetchThreadLinks, storedToken } from '../lib/google';
+
+const ExtIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+  </svg>
+);
 
 function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
@@ -53,6 +61,36 @@ export function TaskDetail({
   const p = progress(t);
   const late = lateSteps(t);
 
+  // Liens pour faire la tâche : l'email d'origine, les liens trouvés dans l'email, et ceux écrits dans les notes.
+  const mailLink = mailLinkOf(t);
+  const threadId = t.mail?.threadId || (mailLink ? threadIdOf(mailLink) : undefined);
+  const [fetching, setFetching] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const getLinks = async () => {
+    const token = storedToken();
+    if (!threadId || !token) return;
+    setFetching(true);
+    setFetchError(null);
+    try {
+      const links = await fetchThreadLinks(token, threadId);
+      setT((cur) => {
+        const next = { ...cur, links };
+        onSave(next);
+        return next;
+      });
+    } catch (e) {
+      setFetchError((e as Error).message);
+    } finally {
+      setFetching(false);
+    }
+  };
+  useEffect(() => {
+    if (threadId && t.links === undefined && storedToken()) void getLinks();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.id]);
+  const noteLinks = pickLinks(linksFromText(t.notes).filter((l) => !l.url.startsWith('https://mail.google.com/')), 5);
+  const actionLinks = [...(t.links || []), ...noteLinks.filter((n) => !t.links?.some((l) => l.url === n.url))];
+
   return (
     <Drawer title={`Tâche : ${t.title}`} onClose={onClose}>
       <div className="detail">
@@ -100,6 +138,32 @@ export function TaskDetail({
             <datalist id="cats">{categories.map((c) => <option key={c} value={c} />)}</datalist>
           </label>
         </div>
+
+        {(mailLink || actionLinks.length > 0) && (
+          <section className="detail-section todo-links">
+            <h3>Pour faire la tâche</h3>
+            <div className="row-gap">
+              {actionLinks.map((l, i) => (
+                <a key={l.url} className={`btn ${i === 0 ? 'btn-primary' : ''}`} href={l.url} target="_blank" rel="noreferrer">
+                  {l.label} <ExtIcon />
+                </a>
+              ))}
+              {mailLink && (
+                <a className={`btn ${actionLinks.length === 0 ? 'btn-primary' : ''}`} href={mailLink} target="_blank" rel="noreferrer">
+                  Ouvrir l'email{t.mail?.from ? ` de ${t.mail.from}` : ''} <ExtIcon />
+                </a>
+              )}
+            </div>
+            {fetching && <p className="muted small">Recherche des liens dans l'email…</p>}
+            {fetchError && <p className="warn">{fetchError}</p>}
+            {threadId && !fetching && t.links !== undefined && t.links.length === 0 && (
+              <p className="muted small">Aucun lien d'action trouvé dans l'email : ouvre-le pour le traiter.</p>
+            )}
+            {threadId && !fetching && t.links === undefined && !storedToken() && (
+              <p className="muted small">Connecte Google pour retrouver les liens de l'email (signer, payer…).</p>
+            )}
+          </section>
+        )}
 
         <section className="detail-section">
           <div className="detail-section-head">

@@ -156,7 +156,8 @@ export default function App() {
       // « avant le 20 janvier » est une échéance ; un rendez-vous garde son jour et son heure.
       ...(s.kind === 'task' ? { deadline: s.date } : { date: s.date, time: s.time }),
       category: 'Email',
-      notes: `Depuis l'email de ${s.from} :\n« ${s.snippet} »\n\n${s.link}`,
+      mail: { threadId: s.threadId, link: s.link, from: s.from },
+      notes: `Depuis l'email de ${s.from} :\n« ${s.snippet} »`,
     });
     upsert(t);
     markHandled(s);

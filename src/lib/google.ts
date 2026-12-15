@@ -2,6 +2,8 @@ import type { CalEvent, Task } from './types';
 import { addDays, toISODate } from './dates';
 import { newTask } from './store';
 import { detect, type Suggestion } from './suggest';
+import { linksFromHtml, linksFromText, pickLinks } from './links';
+import type { TaskLink } from './types';
 
 /**
  * Connexion Google côté navigateur (Google Identity Services, « token model »).
@@ -305,6 +307,43 @@ export async function fetchMailSuggestions(token: string): Promise<Suggestion[]>
 
 const decodeEntities = (s: string) =>
   s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+interface GPart {
+  mimeType?: string;
+  body?: { data?: string };
+  parts?: GPart[];
+}
+
+const b64 = (data: string) => {
+  const bin = atob(data.replace(/-/g, '+').replace(/_/g, '/'));
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+};
+
+function bodies(part: GPart, out: { html: string[]; text: string[] }) {
+  if (part.body?.data) {
+    if (part.mimeType === 'text/html') out.html.push(b64(part.body.data));
+    else if (part.mimeType === 'text/plain') out.text.push(b64(part.body.data));
+  }
+  for (const p of part.parts || []) bodies(p, out);
+  return out;
+}
+
+/** Liens utiles du dernier message reçu d'une conversation (signer, payer, consulter…). */
+export async function fetchThreadLinks(token: string, threadId: string): Promise<TaskLink[]> {
+  const th = await api<{ messages?: (GMsg & { payload: GPart & GMsg['payload'] })[] }>(
+    token,
+    `https://gmail.googleapis.com/gmail/v1/users/me/threads/${threadId}?format=full`,
+  );
+  const msgs = th.messages || [];
+  // Du plus récent au plus ancien, on prend le premier message qui contient des liens utiles.
+  for (const m of [...msgs].reverse()) {
+    const { html, text } = bodies(m.payload, { html: [], text: [] });
+    const raw = html.length ? html.flatMap(linksFromHtml) : text.flatMap(linksFromText);
+    const links = pickLinks(raw);
+    if (links.length) return links;
+  }
+  return [];
+}
 
 // ---------- Google Drive ----------
 

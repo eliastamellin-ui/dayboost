@@ -176,6 +176,11 @@ a { color: var(--primary); }
 .facts dd { margin: 0; }
 .event-desc { white-space: pre-wrap; font-size: 14px; line-height: 1.5; margin: 0; }
 
+/* Liens pour faire la tâche */
+.todo-links { background: #f3f6ff; border-radius: 10px; padding: 12px 14px; }
+.todo-links .btn { gap: 6px; text-decoration: none; display: inline-flex; align-items: center; max-width: 100%; }
+.small { font-size: 13px; margin: 0; }
+
 /* Sélection multiple */
 .board-row.selectable { grid-template-columns: 40px minmax(200px, 3fr) 128px repeat(3, minmax(96px, 1fr)); }
 .cell-check { display: flex; align-items: center; justify-content: center; }

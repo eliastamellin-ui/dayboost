@@ -23,6 +23,15 @@ export interface Task {
   updatedAt: string;
   source?: { kind: 'gtask'; id: string; listId: string; listTitle: string };
   sample?: boolean;
+  /** Email d'origine (tâche créée depuis Gmail) */
+  mail?: { threadId: string; link: string; from: string };
+  /** Liens utiles trouvés dans l'email : signer, payer, consulter… (undefined = pas encore cherchés) */
+  links?: TaskLink[];
+}
+
+export interface TaskLink {
+  url: string;
+  label: string;
 }
 
 export interface CalEvent {
