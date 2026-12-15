@@ -1,10 +1,13 @@
 /**
  * Icônes de tâches : trait fin, dessinées pour DayBoost (grille 24 px).
- * L'icône est choisie d'après le titre et la catégorie de la tâche.
+ * L'icône est choisie d'après le titre et la catégorie de la tâche, et peut être changée dans la fiche.
  */
 export type IconId =
-  | 'banque' | 'maison' | 'outil' | 'facture' | 'reunion' | 'papiers' | 'email' | 'appel' | 'voiture'
-  | 'courses' | 'sport' | 'sante' | 'cadeau' | 'voyage' | 'idee' | 'lecture' | 'travail' | 'agenda';
+  | 'banque' | 'maison' | 'outil' | 'facture' | 'reunion' | 'papiers' | 'email' | 'appel'
+  | 'voiture' | 'courses' | 'sport' | 'sante' | 'cadeau' | 'voyage' | 'idee' | 'lecture'
+  | 'travail' | 'agenda' | 'famille' | 'ecole' | 'repas' | 'cafe' | 'animal' | 'jardin'
+  | 'linge' | 'menage' | 'colis' | 'cle' | 'paiement' | 'medicaments' | 'transport' | 'message'
+  | 'musique' | 'photo' | 'code' | 'dossier' | 'objectif' | 'important' | 'delai' | 'repos';
 
 export const ICON_PATHS: Record<IconId, string> = {
   banque: 'M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18',
@@ -25,8 +28,29 @@ export const ICON_PATHS: Record<IconId, string> = {
   lecture: 'M4 19V5a2 2 0 0 1 2-2h13v14H6a2 2 0 0 0-2 2 2 2 0 0 0 2 2h13',
   travail: 'M4 5h16v10H4zM2 19h20',
   agenda: 'M4 6h16v14H4zM4 10h16M8 4v4M16 4v4',
+  famille: 'M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 21v-3a5 5 0 0 1 10 0v3M17 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM14.5 21v-2.5a3.5 3.5 0 0 1 7 0V21',
+  ecole: 'M2 9l10-5 10 5-10 5zM6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5M22 9v5',
+  repas: 'M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M17 21V3c-2 0-3.5 2.5-3.5 6v4H17',
+  cafe: 'M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3M12 3v3',
+  animal: 'M8.5 8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM15.5 8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM5 12.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM19 12.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM12 11c-3 0-5.5 4-5.5 6.5 0 1.7 1.3 2.5 2.7 2.5 1.2 0 1.8-.6 2.8-.6s1.6.6 2.8.6c1.4 0 2.7-.8 2.7-2.5C17.5 15 15 11 12 11z',
+  jardin: 'M12 21v-9M12 12c0-4 3-7 8-7 0 5-3 7-8 7zM12 15c0-3-2.5-5-7-5 0 4 2.5 5 7 5zM7 21h10',
+  linge: 'M8 3 3 6l2 4 2-1v12h10V9l2 1 2-4-5-3a4 4 0 0 1-8 0z',
+  menage: 'M11 3l1.8 4.7 4.7 1.8-4.7 1.8L11 16l-1.8-4.7L4.5 9.5l4.7-1.8zM18.5 14l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z',
+  colis: 'M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9M7.5 5.2l9 4.6',
+  cle: 'M14.5 13a5 5 0 1 0-4.6-3.1L3 16.8V21h4v-2h2v-2h2l1.4-1.4A5 5 0 0 0 14.5 13zM16.5 7.5h.01',
+  paiement: 'M3 6h18v12H3zM3 10h18M7 15h3',
+  medicaments: 'M10.5 20.5a5 5 0 0 1-7-7l10-10a5 5 0 0 1 7 7zM8.5 8.5l7 7',
+  transport: 'M6 3h12a2 2 0 0 1 2 2v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V5a2 2 0 0 1 2-2zM4 11h16M8 14.5h.01M16 14.5h.01M8 18l-2 3M16 18l2 3',
+  message: 'M4 5h16v11H9l-5 4z',
+  musique: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  photo: 'M3 8a2 2 0 0 1 2-2h2.5L9 4h6l1.5 2H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16',
+  dossier: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  objectif: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01',
+  important: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
+  delai: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+  repos: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z',
 };
-
 
 /** Noms affichés dans le choix d'icône */
 export const ICON_LABEL: Record<IconId, string> = {
@@ -48,28 +72,72 @@ export const ICON_LABEL: Record<IconId, string> = {
   lecture: 'Lecture',
   travail: 'Travail',
   agenda: 'Rendez-vous',
+  famille: 'Famille',
+  ecole: 'École',
+  repas: 'Repas',
+  cafe: 'Pause café',
+  animal: 'Animal',
+  jardin: 'Jardin',
+  linge: 'Linge',
+  menage: 'Ménage',
+  colis: 'Colis',
+  cle: 'Clés',
+  paiement: 'Carte bancaire',
+  medicaments: 'Médicaments',
+  transport: 'Transport',
+  message: 'Message',
+  musique: 'Musique',
+  photo: 'Photo',
+  code: 'Code',
+  dossier: 'Dossier',
+  objectif: 'Objectif',
+  important: 'Important',
+  delai: 'Délai',
+  repos: 'Repos',
 };
 
 /** Mots-clés (sans accents, en minuscules), du plus précis au plus général. */
 const RULES: [IconId, string[]][] = [
   ['facture', ['facture', 'payer', 'paiement', 'electricite', 'edf', 'engie', 'gaz', 'loyer', 'abonnement', 'energie']],
+  ['paiement', ['carte bancaire', 'paypal', 'rembours', 'cb ']],
   ['banque', ['banque', 'releve', 'compte', 'virement', 'credit', 'pret', 'epargne', 'qonto', 'rib', 'argent', 'budget']],
   ['papiers', ['impot', 'declaration', 'dossier', 'papier', 'formulaire', 'contrat', 'signer', 'attestation', 'administratif', 'caf', 'urssaf', 'assurance', 'document']],
   ['outil', ['plombier', 'reparer', 'reparation', 'bricol', 'electricien', 'travaux', 'fuite', 'monter', 'peindre', 'artisan']],
   ['voiture', ['garage', 'voiture', 'pneu', 'controle technique', 'vidange', 'auto', 'essence', 'parking']],
   ['appel', ['appeler', 'appel', 'telephon', 'rappeler']],
+  ['message', ['message', 'sms', 'whatsapp', 'texto', 'slack', 'discord']],
   ['email', ['email', 'mail', 'repondre', 'relancer', 'ecrire', 'courrier', 'envoyer']],
   ['reunion', ['reunion', 'meeting', 'equipe', 'point avec', 'entretien', 'call', 'visio', 'rdv client']],
-  ['sante', ['medecin', 'docteur', 'dentiste', 'sante', 'pharmacie', 'ordonnance', 'kine', 'vaccin', 'hopital', 'mutuelle']],
+  ['medicaments', ['pharmacie', 'medicament', 'ordonnance', 'vaccin', 'pilule']],
+  ['sante', ['medecin', 'docteur', 'dentiste', 'sante', 'kine', 'hopital', 'mutuelle', 'analyse']],
   ['sport', ['sport', 'salle', 'course a pied', 'courir', 'running', 'yoga', 'velo', 'piscine', 'muscu', 'foot', 'tennis']],
   ['courses', ['courses', 'acheter', 'supermarche', 'commander', 'commande', 'marche', 'achat']],
   ['cadeau', ['cadeau', 'anniversaire', 'anniv', 'fete', 'noel', 'mariage']],
-  ['voyage', ['voyage', 'vacances', 'billet', 'train', 'avion', 'vol', 'hotel', 'reserver', 'valise', 'week-end']],
+  ['voyage', ['voyage', 'vacances', 'billet', 'avion', 'vol', 'hotel', 'reserver', 'valise', 'week-end']],
+  ['transport', ['train', 'metro', 'bus', 'navigo', 'sncf', 'trajet', 'taxi', 'uber']],
+  ['ecole', ['ecole', 'college', 'lycee', 'universite', 'fac', 'inscription', 'devoirs', 'classe', 'creche']],
   ['lecture', ['lire', 'livre', 'lecture', 'apprendre', 'cours', 'formation', 'etudier', 'revision']],
+  ['famille', ['famille', 'enfant', 'bebe', 'parents', 'maman', 'papa', 'nounou', 'mamie', 'papi']],
+  ['animal', ['chien', 'chat', 'veto', 'veterinaire', 'croquettes', 'animal', 'toilettage']],
+  ['repas', ['diner', 'dejeuner', 'repas', 'restaurant', 'resto', 'cuisiner', 'recette', 'manger', 'brunch']],
+  ['cafe', ['cafe', 'pause', 'apero', 'verre']],
+  ['jardin', ['jardin', 'plante', 'arroser', 'tondre', 'pelouse', 'fleurs', 'potager']],
+  ['linge', ['linge', 'lessive', 'repassage', 'vetement', 'pressing', 'machine']],
+  ['menage', ['menage', 'nettoyer', 'aspirateur', 'ranger', 'vaisselle', 'poussiere', 'trier']],
+  ['colis', ['colis', 'livraison', 'renvoyer', 'retour', 'poste', 'amazon', 'vinted', 'recuperer']],
+  ['cle', ['cles', 'serrure', 'proprietaire', 'bail', 'etat des lieux', 'logement']],
+  ['musique', ['musique', 'concert', 'guitare', 'piano', 'chanter', 'playlist', 'spotify']],
+  ['photo', ['photo', 'album', 'camera', 'video', 'imprimer']],
+  ['code', ['code', 'coder', 'dev', 'bug', 'deploy', 'github', 'site', 'appli']],
+  ['important', ['important', 'urgent', 'prioritaire']],
+  ['delai', ['deadline', 'delai', 'date limite', 'echeance', 'avant le']],
+  ['objectif', ['objectif', 'resolution', 'strategie', 'okr']],
+  ['repos', ['dormir', 'sieste', 'repos', 'meditation', 'mediter', 'sommeil', 'detente']],
+  ['dossier', ['classer', 'archiver']],
   ['idee', ['idee', 'reflechir', 'brainstorm', 'projet', 'creer', 'imaginer']],
   ['agenda', ['rendez-vous', 'rdv', 'planifier', 'organiser', 'prevoir', 'agenda', 'calendrier']],
-  ['maison', ['maison', 'menage', 'ranger', 'linge', 'cuisine', 'jardin', 'appartement', 'demenag', 'perso', 'famille']],
-  ['travail', ['pro', 'travail', 'boulot', 'client', 'presentation', 'rapport', 'bureau', 'code', 'site']],
+  ['maison', ['maison', 'cuisine', 'appartement', 'demenag', 'perso', 'salon', 'chambre']],
+  ['travail', ['pro', 'travail', 'boulot', 'client', 'presentation', 'rapport', 'bureau']],
 ];
 
 // Sans accents ni ponctuation. Un mot-clé doit commencer un mot : « pro » ne trouve pas « approuver ».
