@@ -118,7 +118,21 @@ function SuggestionBoard({ items, onTask, onDone }: { items: Suggestion[]; onTas
   );
 }
 
-function StarredBoard({ mails, tasks, onTask, onOpen }: { mails: MailItem[]; tasks: Task[]; onTask: (m: MailItem) => void; onOpen: (t: Task) => void }) {
+function StarredBoard({
+  mails,
+  tasks,
+  onTask,
+  onOpen,
+  onUnstar,
+  onArchive,
+}: {
+  mails: MailItem[];
+  tasks: Task[];
+  onTask: (m: MailItem) => void;
+  onOpen: (t: Task) => void;
+  onUnstar: (m: MailItem) => void;
+  onArchive: (m: MailItem) => void;
+}) {
   return (
     <section className="board" style={{ ['--group' as string]: 'var(--c-progress)' }}>
       <h2 className="board-title">
@@ -146,7 +160,9 @@ function StarredBoard({ mails, tasks, onTask, onOpen }: { mails: MailItem[]; tas
                 ) : (
                   <button type="button" className="btn btn-sm btn-primary" onClick={() => onTask(m)}>En faire une tâche</button>
                 )}
-                <a className="btn btn-sm" href={m.link} target="_blank" rel="noreferrer">Ouvrir l'email</a>
+                <a className="btn btn-sm" href={m.link} target="_blank" rel="noreferrer">Ouvrir</a>
+                <button type="button" className="btn btn-sm" onClick={() => onUnstar(m)} title="Retire l'étoile dans Gmail : l'email reste dans ta boîte">Retirer l'étoile</button>
+                <button type="button" className="btn btn-sm" onClick={() => onArchive(m)} title="Retire l'étoile et archive l'email dans Gmail">Archiver</button>
               </span>
             </div>
           );
@@ -230,13 +246,14 @@ export default function App() {
   const [hiddenMails, setHiddenMails] = useLocalState<string[]>('dayboost.mails.hidden', []);
   const [mailError, setMailError] = useState<string | null>(null);
   const followUps = useMemo(() => g.mails.filter((m) => !hiddenMails.includes(`${m.threadId}:${m.id}`)), [g.mails, hiddenMails]);
-  const archiveMail = async (m: MailItem) => {
+  const starredShown = useMemo(() => g.starred.filter((m) => !hiddenMails.includes(`${m.threadId}:${m.id}`)), [g.starred, hiddenMails]);
+  const archiveMail = async (m: MailItem, labels: string[] = ['INBOX']) => {
     setMailError(null);
     setHiddenMails((h) => [...h.slice(-500), `${m.threadId}:${m.id}`]);
     try {
       // Le premier archivage demande à Google le droit de modifier Gmail (une seule fois).
       const token = hasScope(GMAIL_MODIFY) && storedToken() ? storedToken()! : await signIn(false, [GMAIL_MODIFY]);
-      await archiveThread(token, m.threadId);
+      await archiveThread(token, m.threadId, labels);
     } catch (e) {
       setMailError(`L'email est retiré de la liste, mais Gmail ne l'a pas archivé : ${(e as Error).message}`);
     }
@@ -367,7 +384,14 @@ export default function App() {
               }
             />
           ))}
-        {g.connected && <StarredBoard mails={g.starred} tasks={tasks} onTask={starredToTask} onOpen={(t) => setOpenTaskId(t.id)} />}
+        {g.connected && <StarredBoard
+            mails={starredShown}
+            tasks={tasks}
+            onTask={starredToTask}
+            onOpen={(t) => setOpenTaskId(t.id)}
+            onUnstar={(m) => void archiveMail(m, ['STARRED'])}
+            onArchive={(m) => void archiveMail(m, ['STARRED', 'INBOX'])}
+          />}
         {g.connected && <SuggestionBoard items={suggestions} onTask={suggestionToTask} onDone={markHandled} />}
         {mailError && <p className="banner banner-error" role="alert">{mailError}</p>}
         {g.connected && <MailBoard mails={followUps} verdicts={g.verdicts} onArchive={(m) => void archiveMail(m)} />}

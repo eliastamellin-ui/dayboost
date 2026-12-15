@@ -387,10 +387,10 @@ export async function fetchMailFollowUps(token: string): Promise<MailItem[]> {
 }
 
 /** Archive une conversation dans Gmail (elle quitte la boîte de réception, rien n'est supprimé). */
-export async function archiveThread(token: string, threadId: string) {
+export async function archiveThread(token: string, threadId: string, removeLabelIds: string[] = ['INBOX']) {
   await api(token, `https://gmail.googleapis.com/gmail/v1/users/me/threads/${threadId}/modify`, {
     method: 'POST',
-    body: { removeLabelIds: ['INBOX'] },
+    body: { removeLabelIds },
   });
 }
 
