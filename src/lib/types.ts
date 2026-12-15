@@ -1,6 +1,7 @@
 import type { IconId } from './icons';
 
-export type Status = 'a_faire' | 'en_cours' | 'bloque' | 'fait';
+/** attente : la balle n'est plus dans mon camp (réponse, livraison, validation…) */
+export type Status = 'a_faire' | 'en_cours' | 'attente' | 'bloque' | 'fait';
 export type Priority = 'haute' | 'moyenne' | 'basse' | null;
 
 export interface Step {
