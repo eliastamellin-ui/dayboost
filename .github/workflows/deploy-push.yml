@@ -1,0 +1,40 @@
+name: Mettre en ligne le serveur de notifications
+
+# Déploie le dossier worker/ sur Cloudflare Workers (offre gratuite).
+# Il faut deux secrets dans GitHub (Settings > Secrets and variables > Actions) :
+#   CLOUDFLARE_API_TOKEN  (jeton créé avec le modèle « Edit Cloudflare Workers »)
+#   CLOUDFLARE_ACCOUNT_ID (identifiant du compte, visible sur la page d'accueil Cloudflare)
+on:
+  push:
+    branches: [main]
+    paths: ['worker/**', '.github/workflows/deploy-push.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    steps:
+      - name: Secrets Cloudflare absents
+        if: env.HAS_TOKEN != 'true'
+        run: echo "::notice::Ajoute CLOUDFLARE_API_TOKEN et CLOUDFLARE_ACCOUNT_ID dans les secrets du dépôt pour mettre le serveur en ligne."
+      - uses: actions/checkout@v4
+        if: env.HAS_TOKEN == 'true'
+      - uses: actions/setup-node@v4
+        if: env.HAS_TOKEN == 'true'
+        with:
+          node-version: 22
+      - run: npm ci
+        if: env.HAS_TOKEN == 'true'
+        working-directory: worker
+      - name: Déployer
+        if: env.HAS_TOKEN == 'true'
+        working-directory: worker
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

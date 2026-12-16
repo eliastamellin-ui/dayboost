@@ -42,6 +42,8 @@ export interface Task {
   icon?: IconId;
   /** Jour où la tâche est dans « Mon planning du jour » (YYYY-MM-DD) */
   focus?: string;
+  /** Moment où la tâche est passée en Terminé (ISO) */
+  doneAt?: string;
   /** Jour où tu as marqué la tâche « fait pour aujourd'hui » (YYYY-MM-DD) */
   dayDone?: string;
 }

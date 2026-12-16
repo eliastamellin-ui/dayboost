@@ -134,18 +134,14 @@ les pièces jointes utiles (cite leur nom), et ce qu'on attend d'Elias s'il y a 
 Tutoie-le (« tu », « ton », « tes »). Pas de formule de politesse, pas d'invention : seulement ce qui est écrit.
 Réponds uniquement en JSON : {"points": ["...", "..."]}`;
 
-/** Résumé en quelques points d'une conversation Gmail (fait par Gemini avec la clé de l'app). */
-export async function summarizeMail(mail: MailForSummary): Promise<string[]> {
+/** Envoie une consigne à Gemini et lit sa réponse JSON (essaie un autre modèle Flash s'il est surchargé). */
+async function askJson<T>(text: string): Promise<T> {
   const key = aiKey();
-  if (!key) throw new Error('Ajoute ta clé Gemini dans Réglages pour résumer les emails.');
+  if (!key) throw new Error('Ajoute ta clé Gemini dans Réglages pour utiliser l\'IA.');
   const model = await pickModel(key);
   const others = (JSON.parse(localStorage.getItem(MODEL_KEY) || '{}') as { others?: string[] }).others || [];
-  const input = { objet: mail.subject, messages: mail.messages.map((m) => ({ de: m.from, date: m.date, texte: m.text, pieces_jointes: m.files })) };
   type Res = { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-  const body = {
-    contents: [{ role: 'user', parts: [{ text: `${SUMMARY_PROMPT}\n\nConversation :\n${JSON.stringify(input)}` }] }],
-    generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
-  };
+  const body = { contents: [{ role: 'user', parts: [{ text }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } };
   let res: Res | null = null;
   for (const m of [model, ...others]) {
     try {
@@ -156,15 +152,66 @@ export async function summarizeMail(mail: MailForSummary): Promise<string[]> {
     }
   }
   if (!res) throw new Error("Gemini est occupé pour l'instant : réessaie dans une minute.");
-  const text = res.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+  const out = res.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
   try {
-    const out = JSON.parse(text.replace(/^```(json)?|```$/g, '').trim()) as { points?: unknown };
-    const points = (Array.isArray(out.points) ? out.points : []).filter((p): p is string => typeof p === 'string' && !!p.trim()).slice(0, 6);
-    if (points.length) return points;
+    return JSON.parse(out.replace(/^```(json)?|```$/g, '').trim()) as T;
   } catch {
-    /* réponse illisible */
+    throw new Error('Gemini a renvoyé une réponse illisible : réessaie.');
   }
-  throw new Error("Gemini a renvoyé une réponse illisible : réessaie.");
+}
+
+/** Résumé en quelques points d'une conversation Gmail (fait par Gemini avec la clé de l'app). */
+export async function summarizeMail(mail: MailForSummary): Promise<string[]> {
+  if (!aiKey()) throw new Error('Ajoute ta clé Gemini dans Réglages pour résumer les emails.');
+  const input = { objet: mail.subject, messages: mail.messages.map((m) => ({ de: m.from, date: m.date, texte: m.text, pieces_jointes: m.files })) };
+  const out = await askJson<{ points?: unknown }>(`${SUMMARY_PROMPT}\n\nConversation :\n${JSON.stringify(input)}`);
+  const points = (Array.isArray(out.points) ? out.points : []).filter((p): p is string => typeof p === 'string' && !!p.trim()).slice(0, 6);
+  if (!points.length) throw new Error('Gemini a renvoyé une réponse illisible : réessaie.');
+  return points;
+}
+
+export interface MailTask {
+  title: string;
+  date?: string;
+  time?: string;
+  deadline?: string;
+  priority: 'haute' | 'moyenne' | 'basse' | null;
+  category: string;
+  steps: string[];
+  points: string[];
+}
+
+const TASK_PROMPT = (today: string, categories: string[]) => `Tu transformes une conversation email en tâche pour la liste de tâches d'Elias. Aujourd'hui : ${today}.
+Réponds uniquement en JSON avec ces champs :
+- "titre" : ce qu'Elias doit faire, verbe à l'infinitif, 3 à 8 mots (ex. « Valider les devis SwissLife ») ;
+- "jour" : date AAAA-MM-JJ où il devrait s'en occuper si l'email en donne une (rendez-vous, rappel), sinon null ;
+- "heure" : HH:MM si l'email donne une heure pour ce jour, sinon null ;
+- "deadline" : date limite AAAA-MM-JJ si l'email en donne une (même « avant vendredi »), sinon null ;
+- "priorite" : "haute" (urgent ou important), "moyenne" ou "basse" ;
+- "categorie" : une catégorie courte ; reprends si possible une de celles-ci : ${categories.join(', ') || 'Perso, Pro, Maison'} ;
+- "etapes" : 0 à 5 étapes concrètes et courtes, seulement si la tâche en a vraiment plusieurs ;
+- "resume" : 2 à 5 points courts qui résument l'email (montants, dates, pièces jointes citées par leur nom), en tutoyant Elias.
+N'invente rien qui ne soit pas dans l'email.`;
+
+/** Gemini lit une conversation et propose la tâche qui va avec (titre, dates, priorité, étapes) et son résumé. */
+export async function taskFromMail(mail: MailForSummary, categories: string[]): Promise<MailTask> {
+  const today = new Date().toLocaleDateString('fr-CA') + ' (' + new Date().toLocaleDateString('fr-FR', { weekday: 'long' }) + ')';
+  const input = { objet: mail.subject, messages: mail.messages.map((m) => ({ de: m.from, date: m.date, texte: m.text, pieces_jointes: m.files })) };
+  const o = await askJson<Record<string, unknown>>(`${TASK_PROMPT(today, categories)}\n\nConversation :\n${JSON.stringify(input)}`);
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+  const day = (v: unknown) => (str(v) && /^\d{4}-\d{2}-\d{2}$/.test(str(v)!) ? str(v) : undefined);
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : []);
+  const pr = str(o.priorite);
+  return {
+    title: str(o.titre) || mail.subject || 'Traiter l\'email',
+    date: day(o.jour),
+    time: str(o.heure) && /^\d{2}:\d{2}$/.test(str(o.heure)!) ? str(o.heure) : undefined,
+    deadline: day(o.deadline),
+    priority: pr === 'haute' || pr === 'moyenne' || pr === 'basse' ? pr : null,
+    category: str(o.categorie) || '',
+    steps: list(o.etapes).slice(0, 6),
+    points: list(o.resume).slice(0, 6),
+  };
 }
 
 /** Vérifie la clé en listant les modèles. */

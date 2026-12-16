@@ -28,6 +28,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png}'],
         globIgnores: ['config.js'],
+        // Notifications push (voir public/push-sw.js et le dossier worker/)
+        importScripts: ['push-sw.js'],
         runtimeCaching: [{ urlPattern: /config\.js$/, handler: 'NetworkFirst' }],
       },
     }),

@@ -1,0 +1,18 @@
+# Petit serveur de notifications de DayBoost (Cloudflare Workers, offre gratuite).
+# Il garde les rappels envoyés par l'app et réveille le téléphone à la bonne heure.
+name = "dayboost-push"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+# Adresses autorisées à parler au serveur (l'app en ligne, et le serveur de dev).
+ALLOWED_ORIGINS = "https://eliastamellin-ui.github.io,http://localhost:5173"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]

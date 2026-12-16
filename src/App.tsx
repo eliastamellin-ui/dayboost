@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { CalEvent, Status, Task, View } from './lib/types';
-import { newTask, useLocalState, useTasks } from './lib/store';
+import { newTask, uid, useLocalState, useTasks } from './lib/store';
+import { gmailIdOf } from './lib/links';
 import { calendarTemplateUrl, type Suggestion } from './lib/suggest';
 import { useGoogle } from './lib/useGoogle';
 import { dayGroups, dayProgress, eventCovers, type Row } from './lib/logic';
@@ -9,10 +10,12 @@ import { Board, Pill } from './components/Board';
 import { QuickAdd } from './components/QuickAdd';
 import { EventDetail, TaskDetail } from './components/Detail';
 import { Planner } from './components/Planner';
+import { WeekReview } from './components/Review';
+import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, pushPrefs, pushServer, pushSupported, setPushPrefs, setPushServer, syncPush, testPush, type PushPrefs } from './lib/push';
 import { IconDefs } from './components/TaskIcon';
-import { aiKey, setAiKey, testKey, type Verdict } from './lib/ai';
+import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
-import { GMAIL_MODIFY, archiveThread, configuredClientId, hasScope, signIn, storedToken, type MailItem } from './lib/google';
+import { GMAIL_MODIFY, archiveThread, configuredClientId, fetchMailForSummary, hasScope, signIn, storedToken, type MailItem } from './lib/google';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: 'jour', label: 'Ma journée', icon: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></> },
@@ -242,6 +245,7 @@ export default function App() {
   const [openEvent, setOpenEvent] = useState<CalEvent | null>(null);
   const [showDone, setShowDone] = useState(false);
   const [planning, setPlanning] = useState(false);
+  const [review, setReview] = useState(false);
   const [clientId, setClientId] = useState(configuredClientId());
   // Synchro entre appareils (Google Drive, dossier caché de l'app)
   const [cloudOn, setCloudOn] = useState(cloudEnabled);
@@ -438,6 +442,36 @@ export default function App() {
       setOpenTaskId(t.id);
     } else setJustAdded(t);
   };
+  // Lien Gmail collé dans l'ajout rapide : Gemini lit l'email et prépare la tâche (titre, dates, priorité, étapes, résumé).
+  const addFromMail = async (link: string) => {
+    const ref = gmailIdOf(link);
+    if (!ref) throw new Error("Ce n'est pas un lien Gmail.");
+    const token = storedToken() ?? (g.connected ? await signIn(true).catch(() => null) : null);
+    if (!token) throw new Error("Connecte Google dans Réglages pour que DayBoost puisse lire l'email.");
+    const mail = await fetchMailForSummary(token, ref);
+    const already = tasks.find((t) => t.mail?.threadId === mail.threadId && t.status !== 'fait');
+    if (already) {
+      setOpenTaskId(already.id);
+      return;
+    }
+    let mt: MailTask = { title: mail.subject || "Traiter l'email", priority: null, category: '', steps: [], points: [] };
+    if (aiKey()) mt = await taskFromMail(mail, categories);
+    const now = new Date().toISOString();
+    add(
+      newTask({
+        title: mt.title,
+        date: mt.date,
+        time: mt.date ? mt.time : undefined,
+        deadline: mt.deadline,
+        priority: mt.priority,
+        category: mt.category,
+        steps: mt.steps.map((title) => ({ id: uid(), title, done: false })),
+        mail: { threadId: mail.threadId, link, from: mail.from },
+        mailSummary: mt.points.length ? { points: mt.points, at: now, threadId: mail.threadId } : undefined,
+      }),
+      true,
+    );
+  };
   // Sélection multiple (cases à cocher) pour supprimer plusieurs tâches d'un coup.
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -456,6 +490,44 @@ export default function App() {
     setSelected(new Set());
     setConfirmDelete(false);
   };
+  // Notifications push : la liste des prochains rappels est renvoyée au serveur quand tâches ou rendez-vous changent.
+  const [pushOn, setPushOn] = useState(pushEnabled);
+  const [pushUrl, setPushUrl] = useState(pushServer);
+  const [prefs, setPrefs] = useState<PushPrefs>(pushPrefs);
+  const [pushMsg, setPushMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  useEffect(() => {
+    if (!pushOn) return;
+    const id = window.setTimeout(() => void syncPush(tasks, g.events).catch((e) => setPushMsg({ ok: false, text: (e as Error).message })), 3000);
+    return () => window.clearTimeout(id);
+  }, [pushOn, tasks, g.events, prefs]);
+  const pushAction = async (fn: () => Promise<void>, ok: string) => {
+    setPushBusy(true);
+    setPushMsg(null);
+    try {
+      await fn();
+      setPushOn(pushEnabled());
+      setPushMsg({ ok: true, text: ok });
+    } catch (e) {
+      setPushMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setPushBusy(false);
+    }
+  };
+  const updatePrefs = (p: Partial<PushPrefs>) => {
+    const next = { ...prefs, ...p };
+    setPrefs(next);
+    setPushPrefs(next);
+  };
+  // Option : les tâches du planning d'un jour passé, pas terminées, reviennent toutes seules au planning d'aujourd'hui.
+  const [carryOver, setCarryOver] = useLocalState('dayboost.carryOver', false);
+  const todayKeyNow = todayISO();
+  useEffect(() => {
+    if (!carryOver) return;
+    const patches = new Map<string, Partial<Task>>();
+    for (const t of tasks) if (t.focus && t.focus < todayKeyNow && t.status !== 'fait') patches.set(t.id, { focus: todayKeyNow });
+    if (patches.size) patchMany(patches);
+  }, [carryOver, tasks, patchMany, todayKeyNow]);
   // Planning du jour : la tâche a focus = aujourd'hui.
   const savePlanning = (ids: Set<string>) => {
     const today = todayISO();
@@ -493,13 +565,14 @@ export default function App() {
   const selectedCount = tasks.filter((t) => selected.has(t.id)).length;
   const boardProps = { onOpenTask: (t: Task) => setOpenTaskId(t.id), onOpenEvent: setOpenEvent, onStatus: setStatus, selected, onSelect, onFocus: toggleFocus };
 
-  const header = (title: string, sub: string) => (
+  const header = (title: string, sub: string, extra?: React.ReactNode) => (
     <header className="page-head">
       <div>
         <p className="muted">{sub}</p>
         <h1>{title}</h1>
       </div>
       <div className="row-gap">
+        {extra}
         {g.connected ? (
           <button type="button" className="btn" onClick={() => void g.sync()} disabled={g.syncing}>
             {g.syncing ? 'Synchronisation…' : 'Synchroniser'}
@@ -517,8 +590,14 @@ export default function App() {
     const planGroup = groups.find((x) => x.id === 'planning')!;
     content = (
       <>
-        {header(new Date().getHours() >= 18 ? 'Bonsoir' : 'Bonjour', longDate(new Date()))}
-        <QuickAdd onAdd={add} />
+        {header(
+          new Date().getHours() >= 18 ? 'Bonsoir' : 'Bonjour',
+          longDate(new Date()),
+          <button type="button" className="btn" onClick={() => setReview(true)}>
+            Bilan<span className="hide-mobile"> de la semaine</span>
+          </button>,
+        )}
+        <QuickAdd onAdd={add} onMail={addFromMail} />
         <DayHero
           planTasks={planGroup.rows.flatMap((r) => (r.kind === 'task' ? [r.task] : []))}
           todayRows={todayGroup.rows}
@@ -583,7 +662,7 @@ export default function App() {
     content = (
       <>
         {header('Toutes les tâches', `${tasks.filter((t) => t.status !== 'fait').length} à faire`)}
-        <QuickAdd onAdd={add} />
+        <QuickAdd onAdd={add} onMail={addFromMail} />
         <label className="toggle">
           <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Afficher les tâches terminées
         </label>
@@ -711,6 +790,110 @@ export default function App() {
           {cloudMsg && <p className={cloudMsg.ok ? 'muted small' : 'banner banner-error'} role="status">{cloudMsg.text}</p>}
         </section>
         <section className="card">
+          <h2>Notifications sur ce téléphone</h2>
+          <p className="muted">
+            DayBoost te prévient même quand l'app est fermée : le résumé de ta journée le matin, chaque tâche à son heure et tes rendez-vous un peu avant.
+            Les titres de tes prochains rappels sont envoyés à ton serveur de notifications (Cloudflare) pour qu'il te les envoie à l'heure.
+          </p>
+          {!pushSupported() ? (
+            <p className="banner">Ce navigateur ne sait pas recevoir de notifications.</p>
+          ) : needsHomeScreen() ? (
+            <p className="banner">Sur iPhone, ajoute d'abord DayBoost à l'écran d'accueil (bouton Partager, puis « Sur l'écran d'accueil »), puis ouvre l'app depuis son icône pour activer les notifications.</p>
+          ) : (
+            <>
+              <label className="field-row">
+                <span>Adresse du serveur</span>
+                <input
+                  value={pushUrl}
+                  onChange={(e) => setPushUrl(e.target.value)}
+                  onBlur={() => {
+                    setPushServer(pushUrl);
+                    setPushUrl(pushServer());
+                  }}
+                  placeholder="https://dayboost-push.ton-nom.workers.dev"
+                  inputMode="url"
+                  autoComplete="off"
+                />
+              </label>
+              {pushOn ? (
+                <div className="row-gap">
+                  <span className="chip ok">Activées sur cet appareil</span>
+                  <button type="button" className="btn" disabled={pushBusy} onClick={() => void pushAction(testPush, 'Notification de test envoyée : elle doit arriver dans quelques secondes.')}>
+                    Envoyer un test
+                  </button>
+                  <button type="button" className="btn btn-ghost-danger" disabled={pushBusy} onClick={() => void pushAction(disablePush, 'Notifications désactivées sur cet appareil.')}>
+                    Désactiver
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={pushBusy || !pushUrl.trim()}
+                  onClick={() =>
+                    void pushAction(async () => {
+                      setPushServer(pushUrl);
+                      await enablePush();
+                      await syncPush(tasks, g.events);
+                      await testPush();
+                    }, 'Notifications activées. Une notification de test arrive.')
+                  }
+                >
+                  {pushBusy ? 'Activation…' : 'Activer les notifications'}
+                </button>
+              )}
+              {pushOn && (
+                <div className="push-prefs">
+                  <label className="switch-row">
+                    <input type="checkbox" checked={prefs.morning} onChange={(e) => updatePrefs({ morning: e.target.checked })} />
+                    <span>
+                      <strong>Résumé du matin</strong>
+                      <span className="muted small">
+                        Chaque jour à{' '}
+                        <input type="time" className="inline-time" value={prefs.morningAt} onChange={(e) => updatePrefs({ morningAt: e.target.value || DEFAULT_PREFS.morningAt })} aria-label="Heure du résumé du matin" />
+                        , tes tâches du jour, tes rendez-vous et ce qui est en retard.
+                      </span>
+                    </span>
+                  </label>
+                  <label className="switch-row">
+                    <input type="checkbox" checked={prefs.taskTime} onChange={(e) => updatePrefs({ taskTime: e.target.checked })} />
+                    <span>
+                      <strong>Tâches avec une heure</strong>
+                      <span className="muted small">Un rappel à l'heure prévue.</span>
+                    </span>
+                  </label>
+                  <label className="switch-row">
+                    <input type="checkbox" checked={prefs.events} onChange={(e) => updatePrefs({ events: e.target.checked })} />
+                    <span>
+                      <strong>Rendez-vous</strong>
+                      <span className="muted small">
+                        Un rappel{' '}
+                        <select className="inline-time" value={prefs.eventsBefore} onChange={(e) => updatePrefs({ eventsBefore: Number(e.target.value) })} aria-label="Délai avant le rendez-vous">
+                          {[10, 15, 30, 60, 120].map((m) => (
+                            <option key={m} value={m}>{m < 60 ? `${m} min` : `${m / 60} h`}</option>
+                          ))}
+                        </select>{' '}
+                        avant.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              )}
+            </>
+          )}
+          {pushMsg && <p className={pushMsg.ok ? 'muted small' : 'banner banner-error'} role="status">{pushMsg.text}</p>}
+        </section>
+        <section className="card">
+          <h2>Planning du jour</h2>
+          <label className="switch-row">
+            <input type="checkbox" checked={carryOver} onChange={(e) => setCarryOver(e.target.checked)} />
+            <span>
+              <strong>Reporter les tâches non terminées</strong>
+              <span className="muted small"> Le lendemain, les tâches de ton planning qui ne sont pas en Terminé y reviennent toutes seules. Tu peux toujours les retirer.</span>
+            </span>
+          </label>
+        </section>
+        <section className="card">
           <h2><label htmlFor="ai-key">Clé IA (Gemini)</label></h2>
           <p className="muted">
             Sert à trier tes emails : ceux qui sont seulement « pour info » sortent de « À répondre ». La clé reste dans ce navigateur. Pour les emails déjà
@@ -801,6 +984,7 @@ export default function App() {
           </button>
         </div>
       )}
+      {review && <WeekReview tasks={tasks} onOpen={(t) => setOpenTaskId(t.id)} onClose={() => setReview(false)} />}
       {planning && <Planner tasks={tasks} onSave={savePlanning} onClose={() => setPlanning(false)} />}
       {openTask && <TaskDetail task={openTask} categories={categories} onSave={upsert} onDelete={remove} onClose={() => setOpenTaskId(null)} />}
       {openEvent && <EventDetail event={openEvent} onClose={() => setOpenEvent(null)} onCreateTask={(t) => { upsert(t); setOpenTaskId(t.id); }} />}
