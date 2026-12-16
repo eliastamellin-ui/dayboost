@@ -456,7 +456,9 @@ a { color: var(--primary-ink); }
   .board-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 64px; }
   .col-wide { display: none !important; }
   .hide-mobile { display: none; }
+  .board-title { flex-wrap: wrap; row-gap: 4px; }
   .board-title button { white-space: nowrap; }
+  .board-title .board-action { flex: none; padding: 0 12px; }
   .cell-title { padding: 8px 8px 8px 12px; gap: 10px; }
   .task-icon { width: 36px; height: 36px; border-radius: 12px; }
   .task-icon svg { width: 19px; height: 19px; }
