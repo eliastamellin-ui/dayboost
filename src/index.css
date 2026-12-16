@@ -126,6 +126,8 @@ a { color: var(--primary-ink); }
 .page-head { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-end; }
 .page-head h1 { margin: 4px 0 0; font-family: var(--font-display); font-size: 48px; line-height: 1; font-weight: 800; letter-spacing: -0.03em; }
 .page-head p { margin: 0; font-size: 15px; font-weight: 700; }
+.head-logo { display: none; align-items: center; gap: 10px; }
+.head-logo img { width: 34px; height: 34px; flex: none; }
 .page-head p::first-letter { text-transform: uppercase; }
 
 /* ---------- Boutons ---------- */
@@ -443,6 +445,8 @@ a { color: var(--primary-ink); }
   .nav-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .main { padding: 24px 16px 120px; gap: 18px; }
   .page-head h1 { font-size: 36px; }
+  .head-greet { display: none; }
+  .head-logo { display: inline-flex; font-size: 32px; }
   .page-head .btn { min-height: 40px; }
   .hero { grid-template-columns: 1fr; gap: 10px; }
   .hero-card { padding: 16px; border-radius: 20px; }

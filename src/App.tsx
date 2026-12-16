@@ -567,11 +567,22 @@ export default function App() {
   const selectedCount = tasks.filter((t) => selected.has(t.id)).length;
   const boardProps = { onOpenTask: (t: Task) => setOpenTaskId(t.id), onOpenEvent: setOpenEvent, onStatus: setStatus, selected, onSelect, onFocus: toggleFocus };
 
-  const header = (title: string, sub: string, extra?: React.ReactNode) => (
+  const header = (title: string, sub: string, extra?: React.ReactNode, logo = false) => (
     <header className="page-head">
       <div>
         <p className="muted">{sub}</p>
-        <h1>{title}</h1>
+        {logo ? (
+          <h1>
+            <span className="head-greet">{title}</span>
+            {/* Sur téléphone, le logo remplace « Bonjour / Bonsoir ». */}
+            <span className="head-logo">
+              <img src="./logo-mark.png" alt="" width="34" height="34" />
+              DayBoost
+            </span>
+          </h1>
+        ) : (
+          <h1>{title}</h1>
+        )}
       </div>
       <div className="row-gap">
         {extra}
@@ -598,6 +609,7 @@ export default function App() {
           <button type="button" className="btn" onClick={() => setReview(true)}>
             Bilan<span className="hide-mobile"> de la semaine</span>
           </button>,
+          true,
         )}
         <QuickAdd onAdd={add} onMail={addFromMail} />
         <DayHero
