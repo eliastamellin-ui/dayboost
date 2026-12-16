@@ -11,7 +11,7 @@ import { QuickAdd } from './components/QuickAdd';
 import { EventDetail, TaskDetail } from './components/Detail';
 import { Planner } from './components/Planner';
 import { WeekReview } from './components/Review';
-import { THEME_LABEL, setThemeMode, themeMode, type ThemeMode } from './lib/theme';
+import { THEME_LABEL, THEME_SHORT, setThemeMode, themeMode, type ThemeMode } from './lib/theme';
 import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, pushPrefs, pushServer, pushSupported, setPushPrefs, setPushServer, syncPush, testPush, type PushPrefs } from './lib/push';
 import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
@@ -23,6 +23,15 @@ const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: 'taches', label: 'Toutes les tâches', icon: <><path d="M9 11l2 2 4-4" /><rect x="3" y="4" width="18" height="16" rx="3" /></> },
   { id: 'agenda', label: 'Agenda', icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></> },
   { id: 'reglages', label: 'Réglages', icon: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></> },
+];
+
+type SettingsId = 'comptes' | 'notifications' | 'planning' | 'apparence' | 'donnees';
+const SETTINGS: { id: SettingsId; label: string; color: string; icon: React.ReactNode }[] = [
+  { id: 'comptes', label: 'Comptes', color: 'var(--logo-blue)', icon: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></> },
+  { id: 'notifications', label: 'Notifications', color: 'var(--logo-coral)', icon: <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></> },
+  { id: 'planning', label: 'Planning du jour', color: 'var(--logo-sun)', icon: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></> },
+  { id: 'apparence', label: 'Apparence', color: 'var(--logo-violet)', icon: <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /> },
+  { id: 'donnees', label: 'Données et synchro', color: 'var(--logo-mint)', icon: <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></> },
 ];
 
 function Icon({ children }: { children: React.ReactNode }) {
@@ -248,6 +257,8 @@ export default function App() {
   const [planning, setPlanning] = useState(false);
   const [review, setReview] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>(themeMode);
+  // Réglages : liste de rubriques (sur téléphone, une rubrique à la fois avec retour).
+  const [settingsTab, setSettingsTab] = useState<SettingsId | null>(null);
   const [clientId, setClientId] = useState(configuredClientId());
   // Synchro entre appareils (Google Drive, dossier caché de l'app)
   const [cloudOn, setCloudOn] = useState(cloudEnabled);
@@ -597,6 +608,14 @@ export default function App() {
     </header>
   );
 
+  const panel: SettingsId = settingsTab ?? 'comptes';
+  const settingsStatus: Record<SettingsId, string> = {
+    comptes: [g.connected ? 'Google connecté' : 'Google non connecté', aiSaved ? 'Gemini prêt' : 'Gemini sans clé'].join(' · '),
+    notifications: pushOn ? 'Activées sur cet appareil' : 'Désactivées',
+    planning: carryOver ? 'Report automatique activé' : 'Report automatique désactivé',
+    apparence: THEME_SHORT[theme],
+    donnees: [cloudOn ? 'Synchro activée' : 'Synchro désactivée', `${tasks.length} tâches`].join(' · '),
+  };
   let content: React.ReactNode;
   if (view === 'jour') {
     const todayGroup = groups.find((x) => x.id === 'jour')!;
@@ -716,254 +735,306 @@ export default function App() {
     content = (
       <>
         {header('Réglages', 'Connexions et données')}
-        <section className="card">
-          <h2>Compte Google</h2>
-          <p>
-            DayBoost lit ton <strong>Agenda</strong>, tes <strong>Google Tasks</strong> et tes <strong>emails Gmail</strong> (pour repérer ceux qui attendent
-            une réponse). Rien n'est modifié dans ton compte, sauf quand tu cliques sur « Archiver » ou « Retirer l'étoile ».
-          </p>
-          {g.connected ? (
-            <div className="row-gap">
-              <span className="chip ok">Connecté</span>
-              {g.lastSync && <span className="muted">Dernière synchro : {new Date(g.lastSync).toLocaleString('fr-FR')}</span>}
-              <button type="button" className="btn" onClick={() => void g.sync()} disabled={g.syncing}>{g.syncing ? 'Synchronisation…' : 'Synchroniser maintenant'}</button>
-              <button type="button" className="btn btn-ghost-danger" onClick={g.disconnect}>Déconnecter</button>
-            </div>
-          ) : (
-            <button type="button" className="btn btn-primary" onClick={() => void g.connect()} disabled={!clientId || g.syncing}>
-              Se connecter avec Google
-            </button>
-          )}
-          {g.error && <p className="banner banner-error" role="alert">{g.error}</p>}
-        </section>
-        <section className="card">
-          <h2><label htmlFor="client-id">Identifiant Google (Client ID)</label></h2>
-          <p className="muted">À créer une seule fois dans Google Cloud Console. Je t'envoie la marche à suivre.</p>
-          <form
-            className="row-gap"
-            onSubmit={(e) => {
-              e.preventDefault();
-              localStorage.setItem('dayboost.clientId', clientId.trim());
-              window.location.reload();
-            }}
-          >
-            <input id="client-id" className="grow" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="xxxx.apps.googleusercontent.com" />
-            <button type="submit" className="btn">Enregistrer</button>
-          </form>
-        </section>
-        <section className="card">
-          <h2>Synchro entre appareils</h2>
-          <p className="muted">
-            Pour avoir les mêmes tâches, le même planning, les mêmes liens et emails ignorés sur ton ordinateur et ton téléphone. Les données passent
-            par un dossier caché de ton Google Drive, que seul DayBoost peut lire. Active-la d'abord sur l'appareil qui sert de base, puis sur l'autre.
-          </p>
-          {!g.connected ? (
-            <p className="muted small">Connecte d'abord ton compte Google ci-dessus.</p>
-          ) : cloudChoice ? (
-            <div className="cloud-choice">
-              <p>
-                <strong>Des données DayBoost existent déjà dans ton Drive</strong> ({cloudChoice.tasks} tâche{cloudChoice.tasks > 1 ? 's' : ''}
-                {cloudChoice.savedAt ? `, enregistrées le ${new Date(cloudChoice.savedAt).toLocaleString('fr-FR')}` : ''}). Que fait cet appareil ?
-              </p>
-              <div className="row-gap">
-                <button type="button" className="btn btn-primary" disabled={cloudBusy} onClick={() => void chooseCloud('download')}>
-                  Reprendre les données du Drive
-                </button>
-                <button type="button" className="btn" disabled={cloudBusy} onClick={() => void chooseCloud('upload')}>
-                  Garder celles de cet appareil
-                </button>
-                <button type="button" className="btn btn-quiet" onClick={() => setCloudChoice(null)}>Annuler</button>
-              </div>
-              <p className="muted small">
-                « Reprendre » remplace les tâches de cet appareil par celles de ton autre appareil (à choisir sur ton téléphone). « Garder » fait
-                l'inverse : cet appareil devient la base.
-              </p>
-            </div>
-          ) : cloudOn ? (
-            <div className="row-gap">
-              <span className="chip ok">Synchro activée</span>
-              {cloudLastSync() && <span className="muted">Dernière synchro : {new Date(cloudLastSync()!).toLocaleString('fr-FR')}</span>}
-              <button type="button" className="btn" disabled={cloudBusy} onClick={() => void syncNow()}>{cloudBusy ? 'Synchro…' : 'Synchroniser maintenant'}</button>
+        <div className={`settings ${settingsTab ? 'has-tab' : ''}`}>
+          <nav className="settings-list" aria-label="Rubriques des réglages">
+            {SETTINGS.map((r) => (
               <button
+                key={r.id}
                 type="button"
-                className="btn btn-ghost-danger"
+                className={`settings-item ${panel === r.id ? 'active' : ''}`}
+                aria-current={panel === r.id ? 'page' : undefined}
                 onClick={() => {
-                  disableCloud();
-                  setCloudOn(false);
-                  setCloudMsg(null);
+                  setSettingsTab(r.id);
+                  window.scrollTo(0, 0);
                 }}
               >
-                Désactiver
+                <span className="settings-ico" style={{ ['--ico' as string]: r.color }}>
+                  <Icon>{r.icon}</Icon>
+                </span>
+                <span className="settings-txt">
+                  <span className="t">{r.label}</span>
+                  <span className="s">{settingsStatus[r.id]}</span>
+                </span>
+                <svg className="settings-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
               </button>
-            </div>
-          ) : (
-            <button type="button" className="btn btn-primary" disabled={cloudBusy} onClick={() => void startCloud()}>
-              {cloudBusy ? 'Activation…' : 'Activer la synchro'}
+            ))}
+          </nav>
+          <div className="settings-panel">
+            <button type="button" className="settings-back" onClick={() => setSettingsTab(null)}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+              Réglages
             </button>
-          )}
-          {cloudMsg && <p className={cloudMsg.ok ? 'muted small' : 'banner banner-error'} role="status">{cloudMsg.text}</p>}
-        </section>
-        <section className="card">
-          <h2>Notifications sur ce téléphone</h2>
-          <p className="muted">
-            DayBoost te prévient même quand l'app est fermée : le résumé de ta journée le matin, chaque tâche à son heure et tes rendez-vous un peu avant.
-            Les titres de tes prochains rappels sont envoyés à ton serveur de notifications (Cloudflare) pour qu'il te les envoie à l'heure.
-          </p>
-          {!pushSupported() ? (
-            <p className="banner">Ce navigateur ne sait pas recevoir de notifications.</p>
-          ) : needsHomeScreen() ? (
-            <p className="banner">Sur iPhone, ajoute d'abord DayBoost à l'écran d'accueil (bouton Partager, puis « Sur l'écran d'accueil »), puis ouvre l'app depuis son icône pour activer les notifications.</p>
-          ) : (
-            <>
-              <label className="field-row">
-                <span>Adresse du serveur</span>
-                <input
-                  value={pushUrl}
-                  onChange={(e) => setPushUrl(e.target.value)}
-                  onBlur={() => {
-                    setPushServer(pushUrl);
-                    setPushUrl(pushServer());
-                  }}
-                  placeholder="https://dayboost-push.ton-nom.workers.dev"
-                  inputMode="url"
-                  autoComplete="off"
-                />
-              </label>
-              {pushOn ? (
+            <h2 className="settings-title">{SETTINGS.find((r) => r.id === panel)!.label}</h2>
+            {panel === 'comptes' && (
+              <>
+            <section className="card">
+              <h2>Compte Google</h2>
+              <p>
+                DayBoost lit ton <strong>Agenda</strong>, tes <strong>Google Tasks</strong> et tes <strong>emails Gmail</strong> (pour repérer ceux qui attendent
+                une réponse). Rien n'est modifié dans ton compte, sauf quand tu cliques sur « Archiver » ou « Retirer l'étoile ».
+              </p>
+              {g.connected ? (
                 <div className="row-gap">
-                  <span className="chip ok">Activées sur cet appareil</span>
-                  <button type="button" className="btn" disabled={pushBusy} onClick={() => void pushAction(testPush, 'Notification de test envoyée : elle doit arriver dans quelques secondes.')}>
-                    Envoyer un test
+                  <span className="chip ok">Connecté</span>
+                  {g.lastSync && <span className="muted">Dernière synchro : {new Date(g.lastSync).toLocaleString('fr-FR')}</span>}
+                  <button type="button" className="btn" onClick={() => void g.sync()} disabled={g.syncing}>{g.syncing ? 'Synchronisation…' : 'Synchroniser maintenant'}</button>
+                  <button type="button" className="btn btn-ghost-danger" onClick={g.disconnect}>Déconnecter</button>
+                </div>
+              ) : (
+                <button type="button" className="btn btn-primary" onClick={() => void g.connect()} disabled={!clientId || g.syncing}>
+                  Se connecter avec Google
+                </button>
+              )}
+              {g.error && <p className="banner banner-error" role="alert">{g.error}</p>}
+            </section>
+            <section className="card">
+              <h2><label htmlFor="ai-key">Clé IA (Gemini)</label></h2>
+              <p className="muted">
+                Sert à trier tes emails : ceux qui sont seulement « pour info » sortent de « À répondre ». La clé reste dans ce navigateur. Pour les emails déjà
+                filtrés, Gemini reçoit l'expéditeur, l'objet et le texte du dernier message (sans pièces jointes ni historique). Crée une clé gratuite sur{' '}
+                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>.
+              </p>
+              {aiSaved && (
+                <div className="row-gap">
+                  <span className="chip ok">Clé enregistrée</span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost-danger"
+                    onClick={() => {
+                      setAiKey('');
+                      setAiSaved(false);
+                      setAiStatus(null);
+                    }}
+                  >
+                    Retirer la clé
                   </button>
-                  <button type="button" className="btn btn-ghost-danger" disabled={pushBusy} onClick={() => void pushAction(disablePush, 'Notifications désactivées sur cet appareil.')}>
+                </div>
+              )}
+              <form
+                className="row-gap"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveAiKey();
+                }}
+              >
+                <input id="ai-key" className="grow" type="password" autoComplete="off" value={aiInput} onChange={(e) => setAiInput(e.target.value)} placeholder={aiSaved ? 'Remplacer la clé…' : 'Colle ta clé ici'} />
+                <button type="submit" className="btn" disabled={!aiInput.trim()}>Enregistrer</button>
+              </form>
+              {aiStatus && <p className={aiStatus.ok ? 'muted small' : 'banner banner-error'} role="status">{aiStatus.text}</p>}
+            </section>
+            <section className="card">
+              <h2><label htmlFor="client-id">Identifiant Google (Client ID)</label></h2>
+              <p className="muted">À créer une seule fois dans Google Cloud Console. Je t'envoie la marche à suivre.</p>
+              <form
+                className="row-gap"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  localStorage.setItem('dayboost.clientId', clientId.trim());
+                  window.location.reload();
+                }}
+              >
+                <input id="client-id" className="grow" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="xxxx.apps.googleusercontent.com" />
+                <button type="submit" className="btn">Enregistrer</button>
+              </form>
+            </section>
+              </>
+            )}
+            {panel === 'notifications' && (
+              <>
+            <section className="card">
+              <h2>Notifications sur ce téléphone</h2>
+              <p className="muted">
+                DayBoost te prévient même quand l'app est fermée : le résumé de ta journée le matin, chaque tâche à son heure et tes rendez-vous un peu avant.
+                Les titres de tes prochains rappels sont envoyés à ton serveur de notifications (Cloudflare) pour qu'il te les envoie à l'heure.
+              </p>
+              {!pushSupported() ? (
+                <p className="banner">Ce navigateur ne sait pas recevoir de notifications.</p>
+              ) : needsHomeScreen() ? (
+                <p className="banner">Sur iPhone, ajoute d'abord DayBoost à l'écran d'accueil (bouton Partager, puis « Sur l'écran d'accueil »), puis ouvre l'app depuis son icône pour activer les notifications.</p>
+              ) : (
+                <>
+                  <label className="field-row">
+                    <span>Adresse du serveur</span>
+                    <input
+                      value={pushUrl}
+                      onChange={(e) => setPushUrl(e.target.value)}
+                      onBlur={() => {
+                        setPushServer(pushUrl);
+                        setPushUrl(pushServer());
+                      }}
+                      placeholder="https://dayboost-push.ton-nom.workers.dev"
+                      inputMode="url"
+                      autoComplete="off"
+                    />
+                  </label>
+                  {pushOn ? (
+                    <div className="row-gap">
+                      <span className="chip ok">Activées sur cet appareil</span>
+                      <button type="button" className="btn" disabled={pushBusy} onClick={() => void pushAction(testPush, 'Notification de test envoyée : elle doit arriver dans quelques secondes.')}>
+                        Envoyer un test
+                      </button>
+                      <button type="button" className="btn btn-ghost-danger" disabled={pushBusy} onClick={() => void pushAction(disablePush, 'Notifications désactivées sur cet appareil.')}>
+                        Désactiver
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={pushBusy || !pushUrl.trim()}
+                      onClick={() =>
+                        void pushAction(async () => {
+                          setPushServer(pushUrl);
+                          await enablePush();
+                          await syncPush(tasks, g.events);
+                          await testPush();
+                        }, 'Notifications activées. Une notification de test arrive.')
+                      }
+                    >
+                      {pushBusy ? 'Activation…' : 'Activer les notifications'}
+                    </button>
+                  )}
+                  {pushOn && (
+                    <div className="push-prefs">
+                      <label className="switch-row">
+                        <input type="checkbox" checked={prefs.morning} onChange={(e) => updatePrefs({ morning: e.target.checked })} />
+                        <span>
+                          <strong>Résumé du matin</strong>
+                          <span className="muted small">
+                            Chaque jour à{' '}
+                            <input type="time" className="inline-time" value={prefs.morningAt} onChange={(e) => updatePrefs({ morningAt: e.target.value || DEFAULT_PREFS.morningAt })} aria-label="Heure du résumé du matin" />
+                            , tes tâches du jour, tes rendez-vous et ce qui est en retard.
+                          </span>
+                        </span>
+                      </label>
+                      <label className="switch-row">
+                        <input type="checkbox" checked={prefs.taskTime} onChange={(e) => updatePrefs({ taskTime: e.target.checked })} />
+                        <span>
+                          <strong>Tâches avec une heure</strong>
+                          <span className="muted small">Un rappel à l'heure prévue.</span>
+                        </span>
+                      </label>
+                      <label className="switch-row">
+                        <input type="checkbox" checked={prefs.events} onChange={(e) => updatePrefs({ events: e.target.checked })} />
+                        <span>
+                          <strong>Rendez-vous</strong>
+                          <span className="muted small">
+                            Un rappel{' '}
+                            <select className="inline-time" value={prefs.eventsBefore} onChange={(e) => updatePrefs({ eventsBefore: Number(e.target.value) })} aria-label="Délai avant le rendez-vous">
+                              {[10, 15, 30, 60, 120].map((m) => (
+                                <option key={m} value={m}>{m < 60 ? `${m} min` : `${m / 60} h`}</option>
+                              ))}
+                            </select>{' '}
+                            avant.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                  )}
+                </>
+              )}
+              {pushMsg && <p className={pushMsg.ok ? 'muted small' : 'banner banner-error'} role="status">{pushMsg.text}</p>}
+            </section>
+              </>
+            )}
+            {panel === 'planning' && (
+              <>
+            <section className="card">
+              <h2>Planning du jour</h2>
+              <label className="switch-row">
+                <input type="checkbox" checked={carryOver} onChange={(e) => setCarryOver(e.target.checked)} />
+                <span>
+                  <strong>Reporter les tâches non terminées</strong>
+                  <span className="muted small"> Le lendemain, les tâches de ton planning qui ne sont pas en Terminé y reviennent toutes seules. Tu peux toujours les retirer.</span>
+                </span>
+              </label>
+            </section>
+              </>
+            )}
+            {panel === 'apparence' && (
+              <>
+            <section className="card">
+              <h2><label htmlFor="theme-mode">Apparence</label></h2>
+              <select
+                id="theme-mode"
+                className="theme-select"
+                value={theme}
+                onChange={(e) => {
+                  const m = e.target.value as ThemeMode;
+                  setTheme(m);
+                  setThemeMode(m);
+                }}
+              >
+                {(Object.keys(THEME_LABEL) as ThemeMode[]).map((m) => (
+                  <option key={m} value={m}>{THEME_LABEL[m]}</option>
+                ))}
+              </select>
+            </section>
+              </>
+            )}
+            {panel === 'donnees' && (
+              <>
+            <section className="card">
+              <h2>Synchro entre appareils</h2>
+              <p className="muted">
+                Pour avoir les mêmes tâches, le même planning, les mêmes liens et emails ignorés sur ton ordinateur et ton téléphone. Les données passent
+                par un dossier caché de ton Google Drive, que seul DayBoost peut lire. Active-la d'abord sur l'appareil qui sert de base, puis sur l'autre.
+              </p>
+              {!g.connected ? (
+                <p className="muted small">Connecte d'abord ton compte Google ci-dessus.</p>
+              ) : cloudChoice ? (
+                <div className="cloud-choice">
+                  <p>
+                    <strong>Des données DayBoost existent déjà dans ton Drive</strong> ({cloudChoice.tasks} tâche{cloudChoice.tasks > 1 ? 's' : ''}
+                    {cloudChoice.savedAt ? `, enregistrées le ${new Date(cloudChoice.savedAt).toLocaleString('fr-FR')}` : ''}). Que fait cet appareil ?
+                  </p>
+                  <div className="row-gap">
+                    <button type="button" className="btn btn-primary" disabled={cloudBusy} onClick={() => void chooseCloud('download')}>
+                      Reprendre les données du Drive
+                    </button>
+                    <button type="button" className="btn" disabled={cloudBusy} onClick={() => void chooseCloud('upload')}>
+                      Garder celles de cet appareil
+                    </button>
+                    <button type="button" className="btn btn-quiet" onClick={() => setCloudChoice(null)}>Annuler</button>
+                  </div>
+                  <p className="muted small">
+                    « Reprendre » remplace les tâches de cet appareil par celles de ton autre appareil (à choisir sur ton téléphone). « Garder » fait
+                    l'inverse : cet appareil devient la base.
+                  </p>
+                </div>
+              ) : cloudOn ? (
+                <div className="row-gap">
+                  <span className="chip ok">Synchro activée</span>
+                  {cloudLastSync() && <span className="muted">Dernière synchro : {new Date(cloudLastSync()!).toLocaleString('fr-FR')}</span>}
+                  <button type="button" className="btn" disabled={cloudBusy} onClick={() => void syncNow()}>{cloudBusy ? 'Synchro…' : 'Synchroniser maintenant'}</button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost-danger"
+                    onClick={() => {
+                      disableCloud();
+                      setCloudOn(false);
+                      setCloudMsg(null);
+                    }}
+                  >
                     Désactiver
                   </button>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={pushBusy || !pushUrl.trim()}
-                  onClick={() =>
-                    void pushAction(async () => {
-                      setPushServer(pushUrl);
-                      await enablePush();
-                      await syncPush(tasks, g.events);
-                      await testPush();
-                    }, 'Notifications activées. Une notification de test arrive.')
-                  }
-                >
-                  {pushBusy ? 'Activation…' : 'Activer les notifications'}
+                <button type="button" className="btn btn-primary" disabled={cloudBusy} onClick={() => void startCloud()}>
+                  {cloudBusy ? 'Activation…' : 'Activer la synchro'}
                 </button>
               )}
-              {pushOn && (
-                <div className="push-prefs">
-                  <label className="switch-row">
-                    <input type="checkbox" checked={prefs.morning} onChange={(e) => updatePrefs({ morning: e.target.checked })} />
-                    <span>
-                      <strong>Résumé du matin</strong>
-                      <span className="muted small">
-                        Chaque jour à{' '}
-                        <input type="time" className="inline-time" value={prefs.morningAt} onChange={(e) => updatePrefs({ morningAt: e.target.value || DEFAULT_PREFS.morningAt })} aria-label="Heure du résumé du matin" />
-                        , tes tâches du jour, tes rendez-vous et ce qui est en retard.
-                      </span>
-                    </span>
-                  </label>
-                  <label className="switch-row">
-                    <input type="checkbox" checked={prefs.taskTime} onChange={(e) => updatePrefs({ taskTime: e.target.checked })} />
-                    <span>
-                      <strong>Tâches avec une heure</strong>
-                      <span className="muted small">Un rappel à l'heure prévue.</span>
-                    </span>
-                  </label>
-                  <label className="switch-row">
-                    <input type="checkbox" checked={prefs.events} onChange={(e) => updatePrefs({ events: e.target.checked })} />
-                    <span>
-                      <strong>Rendez-vous</strong>
-                      <span className="muted small">
-                        Un rappel{' '}
-                        <select className="inline-time" value={prefs.eventsBefore} onChange={(e) => updatePrefs({ eventsBefore: Number(e.target.value) })} aria-label="Délai avant le rendez-vous">
-                          {[10, 15, 30, 60, 120].map((m) => (
-                            <option key={m} value={m}>{m < 60 ? `${m} min` : `${m / 60} h`}</option>
-                          ))}
-                        </select>{' '}
-                        avant.
-                      </span>
-                    </span>
-                  </label>
-                </div>
-              )}
-            </>
-          )}
-          {pushMsg && <p className={pushMsg.ok ? 'muted small' : 'banner banner-error'} role="status">{pushMsg.text}</p>}
-        </section>
-        <section className="card">
-          <h2><label htmlFor="theme-mode">Apparence</label></h2>
-          <select
-            id="theme-mode"
-            className="theme-select"
-            value={theme}
-            onChange={(e) => {
-              const m = e.target.value as ThemeMode;
-              setTheme(m);
-              setThemeMode(m);
-            }}
-          >
-            {(Object.keys(THEME_LABEL) as ThemeMode[]).map((m) => (
-              <option key={m} value={m}>{THEME_LABEL[m]}</option>
-            ))}
-          </select>
-        </section>
-        <section className="card">
-          <h2>Planning du jour</h2>
-          <label className="switch-row">
-            <input type="checkbox" checked={carryOver} onChange={(e) => setCarryOver(e.target.checked)} />
-            <span>
-              <strong>Reporter les tâches non terminées</strong>
-              <span className="muted small"> Le lendemain, les tâches de ton planning qui ne sont pas en Terminé y reviennent toutes seules. Tu peux toujours les retirer.</span>
-            </span>
-          </label>
-        </section>
-        <section className="card">
-          <h2><label htmlFor="ai-key">Clé IA (Gemini)</label></h2>
-          <p className="muted">
-            Sert à trier tes emails : ceux qui sont seulement « pour info » sortent de « À répondre ». La clé reste dans ce navigateur. Pour les emails déjà
-            filtrés, Gemini reçoit l'expéditeur, l'objet et le texte du dernier message (sans pièces jointes ni historique). Crée une clé gratuite sur{' '}
-            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>.
-          </p>
-          {aiSaved && (
-            <div className="row-gap">
-              <span className="chip ok">Clé enregistrée</span>
-              <button
-                type="button"
-                className="btn btn-ghost-danger"
-                onClick={() => {
-                  setAiKey('');
-                  setAiSaved(false);
-                  setAiStatus(null);
-                }}
-              >
-                Retirer la clé
-              </button>
-            </div>
-          )}
-          <form
-            className="row-gap"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void saveAiKey();
-            }}
-          >
-            <input id="ai-key" className="grow" type="password" autoComplete="off" value={aiInput} onChange={(e) => setAiInput(e.target.value)} placeholder={aiSaved ? 'Remplacer la clé…' : 'Colle ta clé ici'} />
-            <button type="submit" className="btn" disabled={!aiInput.trim()}>Enregistrer</button>
-          </form>
-          {aiStatus && <p className={aiStatus.ok ? 'muted small' : 'banner banner-error'} role="status">{aiStatus.text}</p>}
-        </section>
-        <section className="card">
-          <h2>Données</h2>
-          <p className="muted">{tasks.length} tâches enregistrées sur cet appareil.</p>
-          {hasSamples && <button type="button" className="btn" onClick={removeSamples}>Effacer les tâches d'exemple</button>}
-        </section>
+              {cloudMsg && <p className={cloudMsg.ok ? 'muted small' : 'banner banner-error'} role="status">{cloudMsg.text}</p>}
+            </section>
+            <section className="card">
+              <h2>Données</h2>
+              <p className="muted">{tasks.length} tâches enregistrées sur cet appareil.</p>
+              {hasSamples && <button type="button" className="btn" onClick={removeSamples}>Effacer les tâches d'exemple</button>}
+            </section>
+              </>
+            )}
+          </div>
+        </div>
       </>
     );
   }
