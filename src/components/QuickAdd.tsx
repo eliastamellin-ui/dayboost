@@ -4,14 +4,42 @@ import { shortDate } from '../lib/dates';
 import { PRIORITY_LABEL } from '../lib/logic';
 import { newTask } from '../lib/store';
 import type { Task } from '../lib/types';
+import { isGmailLink } from '../lib/links';
 
 /** onAdd(tâche, ouvrir) : ouvrir = true quand on veut détailler la tâche tout de suite. */
-export function QuickAdd({ onAdd, autoFocus }: { onAdd: (t: Task, open?: boolean) => void; autoFocus?: boolean }) {
+export function QuickAdd({
+  onAdd,
+  onMail,
+  autoFocus,
+}: {
+  onAdd: (t: Task, open?: boolean) => void;
+  /** Lien Gmail collé : la tâche est préparée par Gemini à partir de l'email. */
+  onMail?: (link: string) => Promise<void>;
+  autoFocus?: boolean;
+}) {
   const [text, setText] = useState('');
-  const parsed = text.trim() ? parseQuickAdd(text) : null;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mailLink = onMail && isGmailLink(text.trim()) ? text.trim() : null;
+  const parsed = text.trim() && !mailLink ? parseQuickAdd(text) : null;
+
+  const fromMail = async () => {
+    if (!mailLink || !onMail || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onMail(mailLink);
+      setText('');
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = (e: React.FormEvent, open = false) => {
     e.preventDefault();
+    if (mailLink) return void fromMail();
     if (!parsed?.title) return;
     onAdd(
       newTask({
@@ -38,8 +66,11 @@ export function QuickAdd({ onAdd, autoFocus }: { onAdd: (t: Task, open?: boolean
         id="quickadd-input"
         autoFocus={autoFocus}
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder="Ajouter : garage demain 10h #perso"
+        onChange={(e) => {
+          setText(e.target.value);
+          setError(null);
+        }}
+        placeholder="Ajouter : garage demain 10h #perso, ou colle un lien Gmail"
         autoComplete="off"
       />
       {parsed?.title && (
@@ -51,9 +82,20 @@ export function QuickAdd({ onAdd, autoFocus }: { onAdd: (t: Task, open?: boolean
           <span className="sr-only">Ajouter et ouvrir la fiche</span>
         </button>
       )}
-      <button type="submit" className="btn btn-primary" disabled={!parsed?.title}>
-        Ajouter
-      </button>
+      {mailLink ? (
+        <button type="submit" className="btn btn-primary btn-ai" disabled={busy}>
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2c.6 5.4 4.6 9.4 10 10-5.4.6-9.4 4.6-10 10-.6-5.4-4.6-9.4-10-10 5.4-.6 9.4-4.6 10-10z" fill="currentColor" />
+          </svg>
+          {busy ? 'Gemini lit l\'email…' : 'Créer avec Gemini'}
+        </button>
+      ) : (
+        <button type="submit" className="btn btn-primary" disabled={!parsed?.title}>
+          Ajouter
+        </button>
+      )}
+      {mailLink && !busy && !error && <p className="quickadd-preview muted small">Gemini va lire l'email et préparer la tâche : titre, dates, priorité, étapes et résumé.</p>}
+      {error && <p className="quickadd-preview warn" role="alert">{error}</p>}
       {parsed && (parsed.date || parsed.category || parsed.priority) && (
         <p className="quickadd-preview" aria-live="polite">
           <strong>{parsed.title || '…'}</strong>

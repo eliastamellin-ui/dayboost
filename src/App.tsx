@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { CalEvent, Status, Task, View } from './lib/types';
-import { newTask, useLocalState, useTasks } from './lib/store';
+import { newTask, uid, useLocalState, useTasks } from './lib/store';
+import { gmailIdOf } from './lib/links';
 import { calendarTemplateUrl, type Suggestion } from './lib/suggest';
 import { useGoogle } from './lib/useGoogle';
 import { dayGroups, dayProgress, eventCovers, type Row } from './lib/logic';
@@ -10,9 +11,9 @@ import { QuickAdd } from './components/QuickAdd';
 import { EventDetail, TaskDetail } from './components/Detail';
 import { Planner } from './components/Planner';
 import { IconDefs } from './components/TaskIcon';
-import { aiKey, setAiKey, testKey, type Verdict } from './lib/ai';
+import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
-import { GMAIL_MODIFY, archiveThread, configuredClientId, hasScope, signIn, storedToken, type MailItem } from './lib/google';
+import { GMAIL_MODIFY, archiveThread, configuredClientId, fetchMailForSummary, hasScope, signIn, storedToken, type MailItem } from './lib/google';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: 'jour', label: 'Ma journée', icon: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></> },
@@ -438,6 +439,36 @@ export default function App() {
       setOpenTaskId(t.id);
     } else setJustAdded(t);
   };
+  // Lien Gmail collé dans l'ajout rapide : Gemini lit l'email et prépare la tâche (titre, dates, priorité, étapes, résumé).
+  const addFromMail = async (link: string) => {
+    const ref = gmailIdOf(link);
+    if (!ref) throw new Error("Ce n'est pas un lien Gmail.");
+    const token = storedToken() ?? (g.connected ? await signIn(true).catch(() => null) : null);
+    if (!token) throw new Error("Connecte Google dans Réglages pour que DayBoost puisse lire l'email.");
+    const mail = await fetchMailForSummary(token, ref);
+    const already = tasks.find((t) => t.mail?.threadId === mail.threadId && t.status !== 'fait');
+    if (already) {
+      setOpenTaskId(already.id);
+      return;
+    }
+    let mt: MailTask = { title: mail.subject || "Traiter l'email", priority: null, category: '', steps: [], points: [] };
+    if (aiKey()) mt = await taskFromMail(mail, categories);
+    const now = new Date().toISOString();
+    add(
+      newTask({
+        title: mt.title,
+        date: mt.date,
+        time: mt.date ? mt.time : undefined,
+        deadline: mt.deadline,
+        priority: mt.priority,
+        category: mt.category,
+        steps: mt.steps.map((title) => ({ id: uid(), title, done: false })),
+        mail: { threadId: mail.threadId, link, from: mail.from },
+        mailSummary: mt.points.length ? { points: mt.points, at: now, threadId: mail.threadId } : undefined,
+      }),
+      true,
+    );
+  };
   // Sélection multiple (cases à cocher) pour supprimer plusieurs tâches d'un coup.
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -527,7 +558,7 @@ export default function App() {
     content = (
       <>
         {header(new Date().getHours() >= 18 ? 'Bonsoir' : 'Bonjour', longDate(new Date()))}
-        <QuickAdd onAdd={add} />
+        <QuickAdd onAdd={add} onMail={addFromMail} />
         <DayHero
           planTasks={planGroup.rows.flatMap((r) => (r.kind === 'task' ? [r.task] : []))}
           todayRows={todayGroup.rows}
@@ -592,7 +623,7 @@ export default function App() {
     content = (
       <>
         {header('Toutes les tâches', `${tasks.filter((t) => t.status !== 'fait').length} à faire`)}
-        <QuickAdd onAdd={add} />
+        <QuickAdd onAdd={add} onMail={addFromMail} />
         <label className="toggle">
           <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Afficher les tâches terminées
         </label>
