@@ -567,3 +567,10 @@ a { color: var(--primary-ink); }
 }
 /* Une seule carte dans la rubrique : son titre répète celui de la rubrique, on le garde pour les lecteurs d'écran. */
 .settings-panel > .card:only-of-type > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.link-task-select { height: 34px; max-width: 260px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 8px; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); background: var(--surface); }
+.linked-toggle { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; border-top: 1px solid var(--line); background: transparent; padding: 12px 16px; font: inherit; font-size: 14px; font-weight: 700; color: var(--ink-2); text-align: left; cursor: pointer; }
+.linked-toggle:hover { background: var(--surface-hover); }
+.linked-toggle svg { transition: transform 0.15s; }
+/* Proposition affichée par-dessus la fiche ouverte (ex. retirer l'étoile d'un email après avoir terminé sa tâche) */
+.toast.toast-top { z-index: 60; }
+.toast-top .btn { white-space: nowrap; }

@@ -111,3 +111,16 @@ export function gmailIdOf(link: string): { kind: 'thread' | 'message'; id: strin
 
 export const isGmailLink = (s: string) => !!gmailIdOf(s) && /mail\.google\.com/.test(s);
 export const threadIdOf = (gmailLink: string) => gmailIdOf(gmailLink)?.id;
+
+/** Conversation Gmail liée à une tâche : créée depuis l'email, liée dans « Email lié », ou lien collé dans les notes. */
+export function taskThreadId(t: { mail?: { threadId: string; link: string }; notes: string }): string | undefined {
+  if (t.mail?.threadId) return t.mail.threadId;
+  const link = mailLinkOf(t);
+  return link ? threadIdOf(link) : undefined;
+}
+
+/** Tâche liée à cette conversation (une tâche encore ouverte de préférence). */
+export function taskForThread<T extends { status: string; mail?: { threadId: string; link: string }; notes: string }>(tasks: T[], threadId: string): T | undefined {
+  const linked = tasks.filter((t) => taskThreadId(t) === threadId);
+  return linked.find((t) => t.status !== 'fait') || linked[0];
+}

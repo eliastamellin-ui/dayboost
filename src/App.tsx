@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CalEvent, Status, Task, View } from './lib/types';
 import { newTask, uid, useLocalState, useTasks } from './lib/store';
-import { gmailIdOf } from './lib/links';
+import { gmailIdOf, taskForThread, taskThreadId } from './lib/links';
 import { calendarTemplateUrl, type Suggestion } from './lib/suggest';
 import { useGoogle } from './lib/useGoogle';
 import { dayGroups, dayProgress, eventCovers, type Row } from './lib/logic';
@@ -137,6 +137,7 @@ function StarredBoard({
   mails,
   tasks,
   onTask,
+  onLink,
   onOpen,
   onUnstar,
   onArchive,
@@ -144,20 +145,38 @@ function StarredBoard({
   mails: MailItem[];
   tasks: Task[];
   onTask: (m: MailItem) => void;
+  onLink: (m: MailItem, t: Task) => void;
   onOpen: (t: Task) => void;
   onUnstar: (m: MailItem) => void;
   onArchive: (m: MailItem) => void;
 }) {
+  // « Lier à une tâche » : liste des tâches ouvertes, celles dont le titre ressemble à l'objet de l'email en premier.
+  const [linking, setLinking] = useState<string | null>(null);
+  const words = (x: string) => new Set(x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !['re', 'tr', 'fwd'].includes(w)));
+  const linkChoices = (m: MailItem) => {
+    const w = words(m.subject);
+    const score = (t: Task) => [...words(t.title)].filter((x) => w.has(x)).length;
+    return tasks
+      .filter((t) => t.status !== 'fait' && !t.sample)
+      .map((t) => ({ t, s: score(t) }))
+      .sort((a, b) => b.s - a.s || a.t.title.localeCompare(b.t.title))
+      .map((x) => x.t);
+  };
+  // Les emails qui ont déjà une tâche passent dans une ligne repliée « Déjà en tâche ».
+  const [showLinked, setShowLinked] = useState(false);
+  const todo = mails.filter((m) => !taskForThread(tasks, m.threadId));
+  const linked = mails.filter((m) => !!taskForThread(tasks, m.threadId));
   return (
     <section className="board" style={{ ['--group' as string]: 'var(--c-progress)' }}>
       <h2 className="board-title">
         <span className="board-title-static">Emails à suivre</span>
-        <span className="board-count">{mails.length} email{mails.length > 1 ? 's' : ''} étoilé{mails.length > 1 ? 's' : ''}</span>
+        <span className="board-count">{todo.length} email{todo.length > 1 ? 's' : ''} sans tâche</span>
       </h2>
       <div className="board-table">
         {mails.length === 0 && <p className="board-empty">Mets une étoile sur un email dans Gmail pour le retrouver ici.</p>}
-        {mails.map((m) => {
-          const task = tasks.find((t) => t.mail?.threadId === m.threadId);
+        {mails.length > 0 && todo.length === 0 && <p className="board-empty">Tous tes emails étoilés ont déjà une tâche.</p>}
+        {[...todo, ...(showLinked ? linked : [])].map((m) => {
+          const task = taskForThread(tasks, m.threadId);
           const days = daysBetween(m.date.slice(0, 10), todayISO());
           return (
             <div className="board-row suggest-row" key={m.threadId}>
@@ -172,8 +191,29 @@ function StarredBoard({
               <span className="cell suggest-actions">
                 {task ? (
                   <button type="button" className="btn btn-sm" onClick={() => onOpen(task)}>Voir la tâche</button>
+                ) : linking === m.threadId ? (
+                  <select
+                    className="link-task-select"
+                    autoFocus
+                    defaultValue=""
+                    aria-label="Choisir la tâche à laquelle lier cet email"
+                    onChange={(e) => {
+                      const t = tasks.find((x) => x.id === e.target.value);
+                      if (t) onLink(m, t);
+                      setLinking(null);
+                    }}
+                    onBlur={() => setLinking(null)}
+                  >
+                    <option value="" disabled>Lier à quelle tâche ?</option>
+                    {linkChoices(m).map((t) => (
+                      <option key={t.id} value={t.id}>{t.title}</option>
+                    ))}
+                  </select>
                 ) : (
-                  <button type="button" className="btn btn-sm btn-primary" onClick={() => onTask(m)}>En faire une tâche</button>
+                  <>
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => onTask(m)}>En faire une tâche</button>
+                    <button type="button" className="btn btn-sm" onClick={() => setLinking(m.threadId)} title="Tu as déjà une tâche pour cet email : relie-les">Lier à une tâche</button>
+                  </>
                 )}
                 <a className="btn btn-sm" href={m.link} target="_blank" rel="noreferrer">Ouvrir</a>
                 <button type="button" className="btn btn-sm" onClick={() => onUnstar(m)} title="Retire l'étoile dans Gmail : l'email reste dans ta boîte">Retirer l'étoile</button>
@@ -182,6 +222,14 @@ function StarredBoard({
             </div>
           );
         })}
+        {linked.length > 0 && (
+          <button type="button" className="linked-toggle" aria-expanded={showLinked} onClick={() => setShowLinked((v) => !v)}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true" style={{ transform: showLinked ? undefined : 'rotate(-90deg)' }}>
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+            {showLinked ? 'Masquer' : 'Voir'} les emails déjà en tâche ({linked.length})
+          </button>
+        )}
       </div>
     </section>
   );
@@ -339,10 +387,10 @@ export default function App() {
   const suggestions = useMemo(() => {
     const seen = new Set<string>();
     return g.suggestions
-      .filter((s) => !handled.includes(s.id) && !(s.date && s.date < todayISO()))
+      .filter((s) => !handled.includes(s.id) && !(s.date && s.date < todayISO()) && !tasks.some((t) => taskThreadId(t) === s.threadId))
       .filter((s) => (seen.has(s.threadId) ? false : (seen.add(s.threadId), true)))
       .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
-  }, [g.suggestions, handled]);
+  }, [g.suggestions, handled, tasks]);
   const markHandled = (s: Suggestion) => setHandled((h) => [...h.slice(-300), s.id]);
   // Emails archivés : retirés de la liste tout de suite, puis archivés dans Gmail.
   // Si un nouveau message arrive dans la conversation, elle peut revenir.
@@ -358,6 +406,26 @@ export default function App() {
     const limit = toISODate(addDays(new Date(), -365));
     return g.starred.filter((m) => m.date.slice(0, 10) >= limit && !hiddenMails.includes(`${m.threadId}:${m.id}`));
   }, [g.starred, hiddenMails]);
+  // Tâche liée à un email étoilé qui passe en Terminé : on propose de retirer l'étoile dans Gmail.
+  const [unstarOffer, setUnstarOffer] = useState<{ task: Task; mail: MailItem } | null>(null);
+  const prevDone = useRef<Map<string, boolean> | null>(null);
+  useEffect(() => {
+    const now = new Map(tasks.map((t) => [t.id, t.status === 'fait']));
+    const before = prevDone.current;
+    prevDone.current = now;
+    if (!before) return;
+    for (const t of tasks) {
+      if (t.status !== 'fait' || before.get(t.id) !== false) continue;
+      const id = taskThreadId(t);
+      const mail = id ? starredShown.find((m) => m.threadId === id) : undefined;
+      if (mail) setUnstarOffer({ task: t, mail });
+    }
+  }, [tasks, starredShown]);
+  useEffect(() => {
+    if (!unstarOffer) return;
+    const id = window.setTimeout(() => setUnstarOffer(null), 12000);
+    return () => window.clearTimeout(id);
+  }, [unstarOffer]);
   const archiveMail = async (m: MailItem, labels: string[] = ['INBOX']) => {
     setMailError(null);
     setHiddenMails((h) => [...h.slice(-500), `${m.threadId}:${m.id}`]);
@@ -426,6 +494,10 @@ export default function App() {
     upsert(t);
     setOpenTaskId(t.id);
   };
+  // Email étoilé relié à une tâche déjà existante : la tâche garde tout, elle reçoit juste l'email (et son résumé sera refait).
+  const linkStarred = (m: MailItem, t: Task) => {
+    patchMany(new Map([[t.id, { mail: { threadId: m.threadId, link: m.link, from: m.from }, mailSummary: undefined, links: undefined }]]));
+  };
   const suggestionToTask = (s: Suggestion) => {
     const t = newTask({
       title: s.title,
@@ -462,7 +534,7 @@ export default function App() {
     const token = storedToken() ?? (g.connected ? await signIn(true).catch(() => null) : null);
     if (!token) throw new Error("Connecte Google dans Réglages pour que DayBoost puisse lire l'email.");
     const mail = await fetchMailForSummary(token, ref);
-    const already = tasks.find((t) => t.mail?.threadId === mail.threadId && t.status !== 'fait');
+    const already = taskForThread(tasks, mail.threadId);
     if (already) {
       setOpenTaskId(already.id);
       return;
@@ -675,6 +747,7 @@ export default function App() {
             mails={starredShown}
             tasks={tasks}
             onTask={starredToTask}
+            onLink={linkStarred}
             onOpen={(t) => setOpenTaskId(t.id)}
             onUnstar={(m) => void archiveMail(m, ['STARRED'])}
             onArchive={(m) => void archiveMail(m, ['STARRED', 'INBOX'])}
@@ -1083,6 +1156,26 @@ export default function App() {
           </button>
           <button type="button" className="icon-btn toast-close" aria-label="Fermer" onClick={() => setJustAdded(null)}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+      )}
+      {unstarOffer && (
+        <div className="toast toast-top" role="status">
+          <span className="toast-text">
+            Tâche terminée : retirer l'étoile de l'email dans Gmail ?
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => {
+              void archiveMail(unstarOffer.mail, ['STARRED']);
+              setUnstarOffer(null);
+            }}
+          >
+            Retirer l'étoile
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => setUnstarOffer(null)}>
+            Garder
           </button>
         </div>
       )}
