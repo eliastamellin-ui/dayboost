@@ -104,8 +104,8 @@ export function useTasks() {
 
   const upsert = useCallback((t: Task) => {
     setTasks((all) => {
-      let stamped: Task = { ...t, updatedAt: new Date().toISOString() };
       const before = all.find((x) => x.id === t.id);
+      let stamped: Task = withDoneAt(before, { ...t, updatedAt: new Date().toISOString() });
       // Tâche répétitive qui passe en Terminé : on crée la suivante (une seule fois).
       let next: Task | null = null;
       if (stamped.repeat && stamped.status === 'fait' && before?.status !== 'fait' && !before?.nextId && !stamped.nextId) {
@@ -153,7 +153,7 @@ export function useTasks() {
           added++;
         } else if (g.status === 'fait' && existing.status !== 'fait') {
           const i = next.findIndex((t) => t.id === existing.id);
-          next[i] = { ...existing, status: 'fait', updatedAt: new Date().toISOString() };
+          next[i] = { ...existing, status: 'fait', updatedAt: new Date().toISOString(), doneAt: new Date().toISOString() };
         }
       }
       return next;
@@ -164,10 +164,17 @@ export function useTasks() {
   /** Modifie plusieurs tâches d'un coup (ex. : planning du jour). */
   const patchMany = useCallback((patches: Map<string, Partial<Task>>) => {
     const now = new Date().toISOString();
-    setTasks((all) => all.map((x) => (patches.has(x.id) ? { ...x, ...patches.get(x.id), updatedAt: now } : x)));
+    setTasks((all) => all.map((x) => (patches.has(x.id) ? withDoneAt(x, { ...x, ...patches.get(x.id), updatedAt: now }) : x)));
   }, []);
 
   return { tasks, upsert, patchMany, remove, removeMany, removeSamples, mergeGoogleTasks };
+}
+
+/** Date où la tâche est passée en Terminé (pour le bilan de la semaine). */
+function withDoneAt(before: Task | undefined, after: Task): Task {
+  if (after.status !== 'fait') return after.doneAt ? { ...after, doneAt: undefined } : after;
+  if (before?.status === 'fait' && after.doneAt) return after;
+  return { ...after, doneAt: before?.status === 'fait' ? before.doneAt : after.updatedAt };
 }
 
 export function useLocalState<T>(key: string, initial: T) {

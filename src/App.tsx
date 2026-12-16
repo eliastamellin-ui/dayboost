@@ -456,6 +456,15 @@ export default function App() {
     setSelected(new Set());
     setConfirmDelete(false);
   };
+  // Option : les tâches du planning d'un jour passé, pas terminées, reviennent toutes seules au planning d'aujourd'hui.
+  const [carryOver, setCarryOver] = useLocalState('dayboost.carryOver', false);
+  const todayKeyNow = todayISO();
+  useEffect(() => {
+    if (!carryOver) return;
+    const patches = new Map<string, Partial<Task>>();
+    for (const t of tasks) if (t.focus && t.focus < todayKeyNow && t.status !== 'fait') patches.set(t.id, { focus: todayKeyNow });
+    if (patches.size) patchMany(patches);
+  }, [carryOver, tasks, patchMany, todayKeyNow]);
   // Planning du jour : la tâche a focus = aujourd'hui.
   const savePlanning = (ids: Set<string>) => {
     const today = todayISO();
@@ -709,6 +718,16 @@ export default function App() {
             </button>
           )}
           {cloudMsg && <p className={cloudMsg.ok ? 'muted small' : 'banner banner-error'} role="status">{cloudMsg.text}</p>}
+        </section>
+        <section className="card">
+          <h2>Planning du jour</h2>
+          <label className="switch-row">
+            <input type="checkbox" checked={carryOver} onChange={(e) => setCarryOver(e.target.checked)} />
+            <span>
+              <strong>Reporter les tâches non terminées</strong>
+              <span className="muted small"> Le lendemain, les tâches de ton planning qui ne sont pas en Terminé y reviennent toutes seules. Tu peux toujours les retirer.</span>
+            </span>
+          </label>
         </section>
         <section className="card">
           <h2><label htmlFor="ai-key">Clé IA (Gemini)</label></h2>
