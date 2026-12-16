@@ -14,6 +14,13 @@ export const THEME_LABEL: Record<ThemeMode, string> = {
   sombre: 'Toujours sombre',
 };
 
+export const THEME_SHORT: Record<ThemeMode, string> = {
+  heure: `Thème selon l'heure`,
+  systeme: 'Thème du téléphone',
+  clair: 'Toujours clair',
+  sombre: 'Toujours sombre',
+};
+
 export const themeMode = (): ThemeMode => {
   const v = localStorage.getItem(KEY);
   return v === 'systeme' || v === 'clair' || v === 'sombre' ? v : 'heure';
