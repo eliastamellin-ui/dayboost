@@ -162,15 +162,20 @@ function StarredBoard({
       .sort((a, b) => b.s - a.s || a.t.title.localeCompare(b.t.title))
       .map((x) => x.t);
   };
+  // Les emails qui ont déjà une tâche passent dans une ligne repliée « Déjà en tâche ».
+  const [showLinked, setShowLinked] = useState(false);
+  const todo = mails.filter((m) => !taskForThread(tasks, m.threadId));
+  const linked = mails.filter((m) => !!taskForThread(tasks, m.threadId));
   return (
     <section className="board" style={{ ['--group' as string]: 'var(--c-progress)' }}>
       <h2 className="board-title">
         <span className="board-title-static">Emails à suivre</span>
-        <span className="board-count">{mails.length} email{mails.length > 1 ? 's' : ''} étoilé{mails.length > 1 ? 's' : ''}</span>
+        <span className="board-count">{todo.length} email{todo.length > 1 ? 's' : ''} sans tâche</span>
       </h2>
       <div className="board-table">
         {mails.length === 0 && <p className="board-empty">Mets une étoile sur un email dans Gmail pour le retrouver ici.</p>}
-        {mails.map((m) => {
+        {mails.length > 0 && todo.length === 0 && <p className="board-empty">Tous tes emails étoilés ont déjà une tâche.</p>}
+        {[...todo, ...(showLinked ? linked : [])].map((m) => {
           const task = taskForThread(tasks, m.threadId);
           const days = daysBetween(m.date.slice(0, 10), todayISO());
           return (
@@ -217,6 +222,14 @@ function StarredBoard({
             </div>
           );
         })}
+        {linked.length > 0 && (
+          <button type="button" className="linked-toggle" aria-expanded={showLinked} onClick={() => setShowLinked((v) => !v)}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true" style={{ transform: showLinked ? undefined : 'rotate(-90deg)' }}>
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+            {showLinked ? 'Masquer' : 'Voir'} les emails déjà en tâche ({linked.length})
+          </button>
+        )}
       </div>
     </section>
   );
