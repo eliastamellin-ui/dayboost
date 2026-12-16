@@ -28,6 +28,8 @@ export interface Task {
   sample?: boolean;
   /** Email d'origine (tâche créée depuis Gmail) */
   mail?: { threadId: string; link: string; from: string };
+  /** Résumé de l'email lié, fait par Gemini (points courts) */
+  mailSummary?: { points: string[]; at: string; threadId: string };
   /** Liens utiles trouvés dans l'email : signer, payer, consulter… (undefined = pas encore cherchés) */
   links?: TaskLink[];
   /** Liens ajoutés à la main (Qonto, énergie…) : ils suivent la tâche à chaque répétition */

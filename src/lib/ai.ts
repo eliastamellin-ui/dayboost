@@ -1,4 +1,4 @@
-import { fetchMessageText, type MailItem } from './google';
+import { fetchMessageText, type MailForSummary, type MailItem } from './google';
 
 /**
  * Tri des emails par l'IA (Gemini, clé gratuite Google AI Studio).
@@ -126,6 +126,45 @@ export async function triage(mails: MailItem[], token: string): Promise<Record<s
   const entries = Object.entries(known).slice(-500);
   localStorage.setItem(VERDICTS_KEY, JSON.stringify(Object.fromEntries(entries)));
   return Object.fromEntries(entries);
+}
+
+const SUMMARY_PROMPT = `Tu résumes une conversation email pour Elias, qui l'a liée à une tâche de sa liste.
+Écris de 2 à 5 points courts en français, comme un aperçu : qui a envoyé quoi, les chiffres, montants et dates importants,
+les pièces jointes utiles (cite leur nom), et ce qu'on attend d'Elias s'il y a quelque chose à faire.
+Tutoie-le (« tu », « ton », « tes »). Pas de formule de politesse, pas d'invention : seulement ce qui est écrit.
+Réponds uniquement en JSON : {"points": ["...", "..."]}`;
+
+/** Résumé en quelques points d'une conversation Gmail (fait par Gemini avec la clé de l'app). */
+export async function summarizeMail(mail: MailForSummary): Promise<string[]> {
+  const key = aiKey();
+  if (!key) throw new Error('Ajoute ta clé Gemini dans Réglages pour résumer les emails.');
+  const model = await pickModel(key);
+  const others = (JSON.parse(localStorage.getItem(MODEL_KEY) || '{}') as { others?: string[] }).others || [];
+  const input = { objet: mail.subject, messages: mail.messages.map((m) => ({ de: m.from, date: m.date, texte: m.text, pieces_jointes: m.files })) };
+  type Res = { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  const body = {
+    contents: [{ role: 'user', parts: [{ text: `${SUMMARY_PROMPT}\n\nConversation :\n${JSON.stringify(input)}` }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+  };
+  let res: Res | null = null;
+  for (const m of [model, ...others]) {
+    try {
+      res = await call<Res>(key, `${m}:generateContent`, body);
+      break;
+    } catch (e) {
+      if (!(e instanceof AiBusy)) throw e;
+    }
+  }
+  if (!res) throw new Error("Gemini est occupé pour l'instant : réessaie dans une minute.");
+  const text = res.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+  try {
+    const out = JSON.parse(text.replace(/^```(json)?|```$/g, '').trim()) as { points?: unknown };
+    const points = (Array.isArray(out.points) ? out.points : []).filter((p): p is string => typeof p === 'string' && !!p.trim()).slice(0, 6);
+    if (points.length) return points;
+  } catch {
+    /* réponse illisible */
+  }
+  throw new Error("Gemini a renvoyé une réponse illisible : réessaie.");
 }
 
 /** Vérifie la clé en listant les modèles. */
