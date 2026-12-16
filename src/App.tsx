@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CalEvent, Status, Task, View } from './lib/types';
 import { newTask, uid, useLocalState, useTasks } from './lib/store';
 import { gmailIdOf, taskForThread, taskThreadId } from './lib/links';
@@ -406,6 +406,26 @@ export default function App() {
     const limit = toISODate(addDays(new Date(), -365));
     return g.starred.filter((m) => m.date.slice(0, 10) >= limit && !hiddenMails.includes(`${m.threadId}:${m.id}`));
   }, [g.starred, hiddenMails]);
+  // Tâche liée à un email étoilé qui passe en Terminé : on propose de retirer l'étoile dans Gmail.
+  const [unstarOffer, setUnstarOffer] = useState<{ task: Task; mail: MailItem } | null>(null);
+  const prevDone = useRef<Map<string, boolean> | null>(null);
+  useEffect(() => {
+    const now = new Map(tasks.map((t) => [t.id, t.status === 'fait']));
+    const before = prevDone.current;
+    prevDone.current = now;
+    if (!before) return;
+    for (const t of tasks) {
+      if (t.status !== 'fait' || before.get(t.id) !== false) continue;
+      const id = taskThreadId(t);
+      const mail = id ? starredShown.find((m) => m.threadId === id) : undefined;
+      if (mail) setUnstarOffer({ task: t, mail });
+    }
+  }, [tasks, starredShown]);
+  useEffect(() => {
+    if (!unstarOffer) return;
+    const id = window.setTimeout(() => setUnstarOffer(null), 12000);
+    return () => window.clearTimeout(id);
+  }, [unstarOffer]);
   const archiveMail = async (m: MailItem, labels: string[] = ['INBOX']) => {
     setMailError(null);
     setHiddenMails((h) => [...h.slice(-500), `${m.threadId}:${m.id}`]);
@@ -1136,6 +1156,26 @@ export default function App() {
           </button>
           <button type="button" className="icon-btn toast-close" aria-label="Fermer" onClick={() => setJustAdded(null)}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+      )}
+      {unstarOffer && (
+        <div className="toast toast-top" role="status">
+          <span className="toast-text">
+            Tâche terminée : retirer l'étoile de l'email dans Gmail ?
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => {
+              void archiveMail(unstarOffer.mail, ['STARRED']);
+              setUnstarOffer(null);
+            }}
+          >
+            Retirer l'étoile
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => setUnstarOffer(null)}>
+            Garder
           </button>
         </div>
       )}
