@@ -11,6 +11,7 @@ import { QuickAdd } from './components/QuickAdd';
 import { EventDetail, TaskDetail } from './components/Detail';
 import { Planner } from './components/Planner';
 import { WeekReview } from './components/Review';
+import { THEME_LABEL, setThemeMode, themeMode, type ThemeMode } from './lib/theme';
 import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, pushPrefs, pushServer, pushSupported, setPushPrefs, setPushServer, syncPush, testPush, type PushPrefs } from './lib/push';
 import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
@@ -246,6 +247,7 @@ export default function App() {
   const [showDone, setShowDone] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [review, setReview] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>(themeMode);
   const [clientId, setClientId] = useState(configuredClientId());
   // Synchro entre appareils (Google Drive, dossier caché de l'app)
   const [cloudOn, setCloudOn] = useState(cloudEnabled);
@@ -882,6 +884,23 @@ export default function App() {
             </>
           )}
           {pushMsg && <p className={pushMsg.ok ? 'muted small' : 'banner banner-error'} role="status">{pushMsg.text}</p>}
+        </section>
+        <section className="card">
+          <h2><label htmlFor="theme-mode">Apparence</label></h2>
+          <select
+            id="theme-mode"
+            className="theme-select"
+            value={theme}
+            onChange={(e) => {
+              const m = e.target.value as ThemeMode;
+              setTheme(m);
+              setThemeMode(m);
+            }}
+          >
+            {(Object.keys(THEME_LABEL) as ThemeMode[]).map((m) => (
+              <option key={m} value={m}>{THEME_LABEL[m]}</option>
+            ))}
+          </select>
         </section>
         <section className="card">
           <h2>Planning du jour</h2>
