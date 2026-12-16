@@ -10,6 +10,7 @@ import { Board, Pill } from './components/Board';
 import { QuickAdd } from './components/QuickAdd';
 import { EventDetail, TaskDetail } from './components/Detail';
 import { Planner } from './components/Planner';
+import { WeekReview } from './components/Review';
 import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
@@ -243,6 +244,7 @@ export default function App() {
   const [openEvent, setOpenEvent] = useState<CalEvent | null>(null);
   const [showDone, setShowDone] = useState(false);
   const [planning, setPlanning] = useState(false);
+  const [review, setReview] = useState(false);
   const [clientId, setClientId] = useState(configuredClientId());
   // Synchro entre appareils (Google Drive, dossier caché de l'app)
   const [cloudOn, setCloudOn] = useState(cloudEnabled);
@@ -533,13 +535,14 @@ export default function App() {
   const selectedCount = tasks.filter((t) => selected.has(t.id)).length;
   const boardProps = { onOpenTask: (t: Task) => setOpenTaskId(t.id), onOpenEvent: setOpenEvent, onStatus: setStatus, selected, onSelect, onFocus: toggleFocus };
 
-  const header = (title: string, sub: string) => (
+  const header = (title: string, sub: string, extra?: React.ReactNode) => (
     <header className="page-head">
       <div>
         <p className="muted">{sub}</p>
         <h1>{title}</h1>
       </div>
       <div className="row-gap">
+        {extra}
         {g.connected ? (
           <button type="button" className="btn" onClick={() => void g.sync()} disabled={g.syncing}>
             {g.syncing ? 'Synchronisation…' : 'Synchroniser'}
@@ -557,7 +560,13 @@ export default function App() {
     const planGroup = groups.find((x) => x.id === 'planning')!;
     content = (
       <>
-        {header(new Date().getHours() >= 18 ? 'Bonsoir' : 'Bonjour', longDate(new Date()))}
+        {header(
+          new Date().getHours() >= 18 ? 'Bonsoir' : 'Bonjour',
+          longDate(new Date()),
+          <button type="button" className="btn" onClick={() => setReview(true)}>
+            Bilan<span className="hide-mobile"> de la semaine</span>
+          </button>,
+        )}
         <QuickAdd onAdd={add} onMail={addFromMail} />
         <DayHero
           planTasks={planGroup.rows.flatMap((r) => (r.kind === 'task' ? [r.task] : []))}
@@ -851,6 +860,7 @@ export default function App() {
           </button>
         </div>
       )}
+      {review && <WeekReview tasks={tasks} onOpen={(t) => setOpenTaskId(t.id)} onClose={() => setReview(false)} />}
       {planning && <Planner tasks={tasks} onSave={savePlanning} onClose={() => setPlanning(false)} />}
       {openTask && <TaskDetail task={openTask} categories={categories} onSave={upsert} onDelete={remove} onClose={() => setOpenTaskId(null)} />}
       {openEvent && <EventDetail event={openEvent} onClose={() => setOpenEvent(null)} onCreateTask={(t) => { upsert(t); setOpenTaskId(t.id); }} />}

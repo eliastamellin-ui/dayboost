@@ -507,3 +507,22 @@ a { color: var(--primary-ink); }
 .switch-row > span { display: flex; flex-direction: column; gap: 2px; }
 .btn-ai { gap: 6px; background: linear-gradient(120deg, var(--logo-coral), var(--logo-violet) 55%, var(--logo-blue)); border-color: transparent; color: #fff; }
 .btn-ai:disabled { opacity: .85; }
+
+/* Bilan de la semaine */
+.review-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.review-stats .stat { border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.review-stats strong { font-family: var(--font-display, inherit); font-size: 30px; line-height: 1; }
+.review-stats span { font-size: 13px; font-weight: 600; }
+.review-stats .done { background: var(--t-done-bg); color: var(--t-done-ink); }
+.review-stats .late { background: var(--t-late-bg); color: var(--t-late-ink); }
+.review-stats .wait { background: var(--t-blocked-bg); color: var(--t-blocked-ink); }
+.review-section h3 { display: flex; align-items: center; gap: 8px; margin: 6px 0 8px; font-size: 15px; }
+.review-section h3::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--tone-dot); }
+.review-section .count { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: var(--tone-bg); color: var(--tone-ink); }
+.review-section ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.review-section li > button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.review-section li > button:hover { border-color: var(--line-strong); }
+.review-section .txt { display: flex; flex-direction: column; min-width: 0; }
+.review-section .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-section .s { font-size: 13px; color: var(--ink-2); }
+.review-section .more { padding-left: 12px; }
