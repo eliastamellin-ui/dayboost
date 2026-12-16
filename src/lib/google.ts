@@ -537,6 +537,66 @@ export async function fetchThreadLinks(token: string, threadId: string): Promise
   return [];
 }
 
+export interface MailForSummary {
+  threadId: string;
+  subject: string;
+  from: string;
+  messages: { from: string; date: string; text: string; files: string[] }[];
+}
+
+type FullMsg = GMsg & { payload: GPart & GMsg['payload'] & { filename?: string } };
+
+function fileNames(part: GPart & { filename?: string }, out: string[] = []) {
+  if (part.filename) out.push(part.filename);
+  for (const p of part.parts || []) fileNames(p, out);
+  return out;
+}
+
+function plainText(part: GPart): string {
+  const { html, text } = bodies(part, { html: [], text: [] });
+  let body = text.join('\n');
+  if (!body.trim() && html.length) {
+    const doc = new DOMParser().parseFromString(html.join('\n'), 'text/html');
+    doc.querySelectorAll('style,script,blockquote,.gmail_quote').forEach((n) => n.remove());
+    body = (doc.body as HTMLElement).innerText || doc.body.textContent || '';
+  }
+  return stripQuoted(body);
+}
+
+/** Conversation Gmail à résumer : chaque message (texte sans historique cité, coupé), avec le nom de ses pièces jointes. */
+export async function fetchMailForSummary(token: string, ref: { kind: 'thread' | 'message'; id: string }): Promise<MailForSummary> {
+  const url = (id: string) => `https://gmail.googleapis.com/gmail/v1/users/me/threads/${id}?format=full`;
+  let th: { id: string; messages?: FullMsg[] } | null = null;
+  if (ref.kind === 'thread') th = await api<{ id: string; messages?: FullMsg[] }>(token, url(ref.id)).catch(() => null);
+  if (!th) {
+    // Lien vers un seul message (ou ancien id) : on retrouve sa conversation.
+    const m = await api<{ threadId: string }>(token, `https://gmail.googleapis.com/gmail/v1/users/me/messages/${ref.id}?format=minimal`).catch(() => {
+      throw new Error("Email introuvable : vérifie que le lien vient bien du compte Gmail connecté à DayBoost.");
+    });
+    th = await api<{ id: string; messages?: FullMsg[] }>(token, url(m.threadId));
+  }
+  const msgs = (th.messages || []).filter((m) => !m.labelIds?.includes('DRAFT'));
+  const header = (m: GMsg, name: string) => m.payload.headers.find((h) => h.name.toLowerCase() === name)?.value || '';
+  const who = (v: string) => v.replace(/<[^>]+>/, '').replace(/"/g, '').trim() || v;
+  // On garde les 8 derniers messages, environ 12 000 caractères en tout.
+  const last = msgs.slice(-8);
+  const per = Math.max(1200, Math.floor(12000 / Math.max(1, last.length)));
+  return {
+    threadId: th.id,
+    subject: msgs[0] ? header(msgs[0], 'subject') : '',
+    from: msgs[0] ? who(header(msgs[0], 'from')) : '',
+    messages: last.map((m) => {
+      const text = plainText(m.payload);
+      return {
+        from: who(header(m, 'from')),
+        date: new Date(Number(m.internalDate)).toISOString().slice(0, 16).replace('T', ' '),
+        text: text.length > per ? text.slice(0, per) + ' […]' : text,
+        files: fileNames(m.payload),
+      };
+    }),
+  };
+}
+
 // ---------- Google Drive ----------
 
 export interface DriveFile {

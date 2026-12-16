@@ -333,6 +333,19 @@ a { color: var(--primary-ink); }
 .todo-links .btn { gap: 6px; text-decoration: none; display: inline-flex; align-items: center; max-width: 100%; }
 .small { font-size: 13px; margin: 0; }
 .link-chip { display: inline-flex; align-items: center; gap: 2px; }
+/* Email lié : résumé Gemini */
+.mail-link-form { display: flex; gap: 8px; }
+.mail-link-form input { flex: 1; min-width: 0; height: 42px; border: 1px solid var(--line-strong); border-radius: 12px; padding: 0 12px; font: inherit; font-weight: 500; color: var(--ink); background: var(--surface); }
+.ai-card { position: relative; border-radius: 16px; padding: 12px 14px 10px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; }
+.ai-card::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, var(--logo-coral), var(--logo-sun), var(--logo-mint), var(--logo-blue), var(--logo-violet)); }
+.ai-card.busy::before { animation: ai-run 1.4s linear infinite; background-size: 200% 100%; }
+@keyframes ai-run { to { background-position: -200% 0; } }
+.ai-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: var(--ink); }
+.ai-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-points { margin: 8px 0 4px; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.45; color: var(--ink); }
+.ai-points li::marker { color: var(--logo-violet); }
+.ai-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+@media (prefers-reduced-motion: reduce) { .ai-card.busy::before { animation: none; } }
 .link-add { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; align-items: end; }
 .link-add label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
 .link-add input { height: 42px; border: 1px solid var(--line-strong); border-radius: 12px; padding: 0 12px; font: inherit; font-weight: 500; color: var(--ink); background: var(--surface); }

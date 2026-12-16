@@ -61,4 +61,53 @@ export function mailLinkOf(t: { mail?: { link: string }; notes: string }): strin
   return t.mail?.link || t.notes.match(/https:\/\/mail\.google\.com\/[^\s]+/)?.[0];
 }
 
-export const threadIdOf = (gmailLink: string) => gmailLink.match(/#[^/]+\/([A-Za-z0-9]+)/)?.[1];
+// Gmail web nomme une conversation avec ces 40 consonnes (ex. FMfcgz…) : c'est un nombre qui, écrit en base 64,
+// donne le texte « f:<id en décimal> » (« thread-f: » dans les liens plus anciens, « msg-f: » pour un seul message).
+// L'API Gmail veut ce même id en hexadécimal. Les liens plus anciens portent directement l'id hexadécimal.
+const LETTERS = 'BCDFGHJKLMNPQRSTVWXZbcdfghjklmnpqrstvwxz';
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const API_ID = /^[0-9a-f]{12,20}$/;
+
+function unletter(token: string): string {
+  let n = 0n;
+  for (const c of token) n = n * 40n + BigInt(LETTERS.indexOf(c));
+  let digits = '';
+  while (n > 0n) {
+    digits = B64[Number(n % 64n)] + digits;
+    n /= 64n;
+  }
+  try {
+    return atob(digits + '='.repeat((4 - (digits.length % 4)) % 4));
+  } catch {
+    return '';
+  }
+}
+
+/** Id de l'API Gmail (hexadécimal) pour un lien Gmail web, ou pour un id déjà au format de l'API. */
+export function gmailIdOf(link: string): { kind: 'thread' | 'message'; id: string } | undefined {
+  const text = link.trim().replace(/^<|>$/g, '');
+  if (API_ID.test(text)) return { kind: 'thread', id: text };
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return undefined;
+  }
+  if (url.hostname !== 'mail.google.com') return undefined;
+  const perm = (v: string | null) => {
+    const m = v?.match(/^(thread-|msg-)?f:(\d+)$/);
+    return m ? { kind: m[1] === 'msg-' ? ('message' as const) : ('thread' as const), id: BigInt(m[2]).toString(16) } : undefined;
+  };
+  const fromQuery = perm(url.searchParams.get('permmsgid')) || perm(url.searchParams.get('permthid'));
+  if (fromQuery) return fromQuery;
+  const th = url.searchParams.get('th');
+  if (th && API_ID.test(th)) return { kind: 'thread', id: th };
+  // #inbox/<id>, #label/<nom>/<id>, #search/<recherche>/<id>, parfois suivi de ?projector=1
+  const last = url.hash.replace(/^#/, '').split('?')[0].replace(/\/+$/, '').split('/').pop() || '';
+  if (API_ID.test(last)) return { kind: 'thread', id: last };
+  if (last.length >= 16 && [...last].every((c) => LETTERS.includes(c))) return perm(unletter(last));
+  return undefined;
+}
+
+export const isGmailLink = (s: string) => !!gmailIdOf(s) && /mail\.google\.com/.test(s);
+export const threadIdOf = (gmailLink: string) => gmailIdOf(gmailLink)?.id;

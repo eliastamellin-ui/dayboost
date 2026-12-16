@@ -7,8 +7,9 @@ import { newTask, uid } from '../lib/store';
 import { Pill } from './Board';
 import { IconGlyph, taskIconId } from './TaskIcon';
 import { ICON_LABEL, ICON_PATHS, type IconId } from '../lib/icons';
-import { linksFromText, mailLinkOf, pickLinks, threadIdOf } from '../lib/links';
-import { fetchThreadLinks, storedToken } from '../lib/google';
+import { gmailIdOf, linksFromText, mailLinkOf, pickLinks } from '../lib/links';
+import { fetchMailForSummary, fetchThreadLinks, storedToken } from '../lib/google';
+import { aiKey, summarizeMail } from '../lib/ai';
 
 const ExtIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -66,16 +67,17 @@ export function TaskDetail({
 
   // Liens pour faire la tâche : l'email d'origine, les liens trouvés dans l'email, et ceux écrits dans les notes.
   const mailLink = mailLinkOf(t);
-  const threadId = t.mail?.threadId || (mailLink ? threadIdOf(mailLink) : undefined);
+  const mailRef = t.mail?.threadId ? { kind: 'thread' as const, id: t.mail.threadId } : mailLink ? gmailIdOf(mailLink) : undefined;
+  const threadId = mailRef?.id;
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
-  const getLinks = async () => {
+  const getLinks = async (id = threadId) => {
     const token = storedToken();
-    if (!threadId || !token) return;
+    if (!id || !token) return;
     setFetching(true);
     setFetchError(null);
     try {
-      const links = await fetchThreadLinks(token, threadId);
+      const links = await fetchThreadLinks(token, id);
       setT((cur) => {
         const next = { ...cur, links };
         onSave(next);
@@ -91,6 +93,60 @@ export function TaskDetail({
     if (threadId && t.links === undefined && storedToken()) void getLinks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.id]);
+
+  // Résumé de l'email lié, fait par Gemini (seulement pour les emails liés à une tâche).
+  const [summing, setSumming] = useState(false);
+  const [sumError, setSumError] = useState<string | null>(null);
+  const [mailInput, setMailInput] = useState('');
+  const summarize = async (ref = mailRef, link = mailLink) => {
+    const token = storedToken();
+    if (!ref || !token || !aiKey()) return;
+    setSumming(true);
+    setSumError(null);
+    try {
+      const mail = await fetchMailForSummary(token, ref);
+      const points = await summarizeMail(mail);
+      const fresh = !t.mail || t.mail.threadId !== mail.threadId;
+      setT((cur) => {
+        const next: Task = {
+          ...cur,
+          mail: { threadId: mail.threadId, link: cur.mail?.link || link || '', from: cur.mail?.from || mail.from },
+          mailSummary: { points, at: new Date().toISOString(), threadId: mail.threadId },
+        };
+        onSave(next);
+        return next;
+      });
+      if (fresh || t.links === undefined) void getLinks(mail.threadId);
+    } catch (e) {
+      setSumError((e as Error).message);
+    } finally {
+      setSumming(false);
+    }
+  };
+  useEffect(() => {
+    if (mailRef && !t.mailSummary && storedToken() && aiKey()) void summarize();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.id]);
+  const linkMail = (raw: string) => {
+    const link = raw.trim();
+    const ref = gmailIdOf(link);
+    if (!ref || !/mail\.google\.com/.test(link)) {
+      setSumError("Ce n'est pas un lien Gmail. Ouvre l'email dans Gmail et copie l'adresse en haut du navigateur.");
+      return;
+    }
+    setMailInput('');
+    setSumError(null);
+    // Pour un lien vers un seul message, l'id est corrigé par celui de la conversation après la lecture.
+    const next: Task = { ...t, mail: { threadId: ref.id, link, from: '' }, mailSummary: undefined, links: undefined };
+    setT(next);
+    onSave(next);
+    void summarize(ref, link);
+  };
+  const unlinkMail = () => {
+    setSumError(null);
+    update({ mail: undefined, mailSummary: undefined, links: undefined });
+  };
+
   const noteLinks = pickLinks(linksFromText(t.notes).filter((l) => !l.url.startsWith('https://mail.google.com/')), 5);
   const actionLinks = [...(t.links || []), ...noteLinks.filter((n) => !t.links?.some((l) => l.url === n.url))].filter(
     (l) => !t.myLinks?.some((m) => m.url === l.url),
@@ -208,6 +264,70 @@ export function TaskDetail({
           </p>
         )}
         {t.nextId && <p className="muted small">La prochaine occurrence a déjà été créée.</p>}
+
+        <section className="detail-section mail-sum">
+          <h3>Email lié</h3>
+          {!mailRef ? (
+            <form
+              className="mail-link-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                linkMail(mailInput);
+              }}
+            >
+              <input
+                value={mailInput}
+                onChange={(e) => setMailInput(e.target.value)}
+                onPaste={(e) => {
+                  const v = e.clipboardData.getData('text');
+                  if (gmailIdOf(v)) {
+                    e.preventDefault();
+                    linkMail(v);
+                  }
+                }}
+                placeholder="Colle le lien de l'email Gmail"
+                inputMode="url"
+                aria-label="Lien de l'email Gmail"
+              />
+              <button type="submit" className="btn" disabled={!mailInput.trim()}>
+                Lier
+              </button>
+            </form>
+          ) : (
+            <div className={`ai-card ${summing ? 'busy' : ''}`}>
+              <div className="ai-head">
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2c.6 5.4 4.6 9.4 10 10-5.4.6-9.4 4.6-10 10-.6-5.4-4.6-9.4-10-10 5.4-.6 9.4-4.6 10-10z" fill="url(#db-rainbow)" />
+                </svg>
+                <span>Résumé{t.mail?.from ? ` · ${t.mail.from}` : ''}</span>
+                {t.mail && (
+                  <button type="button" className="icon-btn" onClick={unlinkMail} aria-label="Retirer l'email lié" title="Retirer l'email lié">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                  </button>
+                )}
+              </div>
+              {summing && !t.mailSummary && <p className="muted small">Gemini lit l'email…</p>}
+              {t.mailSummary && (
+                <ul className="ai-points">
+                  {t.mailSummary.points.map((pt, i) => (
+                    <li key={i}>{pt}</li>
+                  ))}
+                </ul>
+              )}
+              {!t.mailSummary && !summing && !storedToken() && <p className="muted small">Connecte Google dans Réglages pour lire l'email.</p>}
+              {!t.mailSummary && !summing && storedToken() && !aiKey() && <p className="muted small">Ajoute ta clé Gemini dans Réglages pour résumer l'email.</p>}
+              <div className="ai-foot">
+                <span className="muted small">{t.mailSummary ? `Par Gemini (${shortDate(t.mailSummary.at.slice(0, 10)).toLowerCase()}) ; il peut y avoir des erreurs.` : ''}</span>
+                {storedToken() && aiKey() && (
+                  <button type="button" className="btn btn-sm" disabled={summing} onClick={() => void summarize()}>
+                    {summing ? 'Résumé en cours…' : t.mailSummary ? 'Actualiser' : 'Résumer avec Gemini'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          {sumError && <p className="warn">{sumError}</p>}
+        </section>
 
         <section className="detail-section todo-links">
           <h3>Liens pour faire la tâche</h3>
