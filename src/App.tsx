@@ -11,6 +11,7 @@ import { QuickAdd } from './components/QuickAdd';
 import { EventDetail, TaskDetail } from './components/Detail';
 import { Planner } from './components/Planner';
 import { WeekReview } from './components/Review';
+import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, pushPrefs, pushServer, pushSupported, setPushPrefs, setPushServer, syncPush, testPush, type PushPrefs } from './lib/push';
 import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
@@ -489,6 +490,35 @@ export default function App() {
     setSelected(new Set());
     setConfirmDelete(false);
   };
+  // Notifications push : la liste des prochains rappels est renvoyée au serveur quand tâches ou rendez-vous changent.
+  const [pushOn, setPushOn] = useState(pushEnabled);
+  const [pushUrl, setPushUrl] = useState(pushServer);
+  const [prefs, setPrefs] = useState<PushPrefs>(pushPrefs);
+  const [pushMsg, setPushMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  useEffect(() => {
+    if (!pushOn) return;
+    const id = window.setTimeout(() => void syncPush(tasks, g.events).catch((e) => setPushMsg({ ok: false, text: (e as Error).message })), 3000);
+    return () => window.clearTimeout(id);
+  }, [pushOn, tasks, g.events, prefs]);
+  const pushAction = async (fn: () => Promise<void>, ok: string) => {
+    setPushBusy(true);
+    setPushMsg(null);
+    try {
+      await fn();
+      setPushOn(pushEnabled());
+      setPushMsg({ ok: true, text: ok });
+    } catch (e) {
+      setPushMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setPushBusy(false);
+    }
+  };
+  const updatePrefs = (p: Partial<PushPrefs>) => {
+    const next = { ...prefs, ...p };
+    setPrefs(next);
+    setPushPrefs(next);
+  };
   // Option : les tâches du planning d'un jour passé, pas terminées, reviennent toutes seules au planning d'aujourd'hui.
   const [carryOver, setCarryOver] = useLocalState('dayboost.carryOver', false);
   const todayKeyNow = todayISO();
@@ -758,6 +788,100 @@ export default function App() {
             </button>
           )}
           {cloudMsg && <p className={cloudMsg.ok ? 'muted small' : 'banner banner-error'} role="status">{cloudMsg.text}</p>}
+        </section>
+        <section className="card">
+          <h2>Notifications sur ce téléphone</h2>
+          <p className="muted">
+            DayBoost te prévient même quand l'app est fermée : le résumé de ta journée le matin, chaque tâche à son heure et tes rendez-vous un peu avant.
+            Les titres de tes prochains rappels sont envoyés à ton serveur de notifications (Cloudflare) pour qu'il te les envoie à l'heure.
+          </p>
+          {!pushSupported() ? (
+            <p className="banner">Ce navigateur ne sait pas recevoir de notifications.</p>
+          ) : needsHomeScreen() ? (
+            <p className="banner">Sur iPhone, ajoute d'abord DayBoost à l'écran d'accueil (bouton Partager, puis « Sur l'écran d'accueil »), puis ouvre l'app depuis son icône pour activer les notifications.</p>
+          ) : (
+            <>
+              <label className="field-row">
+                <span>Adresse du serveur</span>
+                <input
+                  value={pushUrl}
+                  onChange={(e) => setPushUrl(e.target.value)}
+                  onBlur={() => {
+                    setPushServer(pushUrl);
+                    setPushUrl(pushServer());
+                  }}
+                  placeholder="https://dayboost-push.ton-nom.workers.dev"
+                  inputMode="url"
+                  autoComplete="off"
+                />
+              </label>
+              {pushOn ? (
+                <div className="row-gap">
+                  <span className="chip ok">Activées sur cet appareil</span>
+                  <button type="button" className="btn" disabled={pushBusy} onClick={() => void pushAction(testPush, 'Notification de test envoyée : elle doit arriver dans quelques secondes.')}>
+                    Envoyer un test
+                  </button>
+                  <button type="button" className="btn btn-ghost-danger" disabled={pushBusy} onClick={() => void pushAction(disablePush, 'Notifications désactivées sur cet appareil.')}>
+                    Désactiver
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={pushBusy || !pushUrl.trim()}
+                  onClick={() =>
+                    void pushAction(async () => {
+                      setPushServer(pushUrl);
+                      await enablePush();
+                      await syncPush(tasks, g.events);
+                      await testPush();
+                    }, 'Notifications activées. Une notification de test arrive.')
+                  }
+                >
+                  {pushBusy ? 'Activation…' : 'Activer les notifications'}
+                </button>
+              )}
+              {pushOn && (
+                <div className="push-prefs">
+                  <label className="switch-row">
+                    <input type="checkbox" checked={prefs.morning} onChange={(e) => updatePrefs({ morning: e.target.checked })} />
+                    <span>
+                      <strong>Résumé du matin</strong>
+                      <span className="muted small">
+                        Chaque jour à{' '}
+                        <input type="time" className="inline-time" value={prefs.morningAt} onChange={(e) => updatePrefs({ morningAt: e.target.value || DEFAULT_PREFS.morningAt })} aria-label="Heure du résumé du matin" />
+                        , tes tâches du jour, tes rendez-vous et ce qui est en retard.
+                      </span>
+                    </span>
+                  </label>
+                  <label className="switch-row">
+                    <input type="checkbox" checked={prefs.taskTime} onChange={(e) => updatePrefs({ taskTime: e.target.checked })} />
+                    <span>
+                      <strong>Tâches avec une heure</strong>
+                      <span className="muted small">Un rappel à l'heure prévue.</span>
+                    </span>
+                  </label>
+                  <label className="switch-row">
+                    <input type="checkbox" checked={prefs.events} onChange={(e) => updatePrefs({ events: e.target.checked })} />
+                    <span>
+                      <strong>Rendez-vous</strong>
+                      <span className="muted small">
+                        Un rappel{' '}
+                        <select className="inline-time" value={prefs.eventsBefore} onChange={(e) => updatePrefs({ eventsBefore: Number(e.target.value) })} aria-label="Délai avant le rendez-vous">
+                          {[10, 15, 30, 60, 120].map((m) => (
+                            <option key={m} value={m}>{m < 60 ? `${m} min` : `${m / 60} h`}</option>
+                          ))}
+                        </select>{' '}
+                        avant.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              )}
+            </>
+          )}
+          {pushMsg && <p className={pushMsg.ok ? 'muted small' : 'banner banner-error'} role="status">{pushMsg.text}</p>}
         </section>
         <section className="card">
           <h2>Planning du jour</h2>

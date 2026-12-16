@@ -45,7 +45,7 @@ declare global {
         };
       };
     };
-    DAYBOOST_CONFIG?: { googleClientId?: string };
+    DAYBOOST_CONFIG?: { googleClientId?: string; pushServer?: string };
   }
 }
 
