@@ -8,7 +8,7 @@ import { Pill } from './Board';
 import { IconGlyph, taskIconId } from './TaskIcon';
 import { ICON_LABEL, ICON_PATHS, type IconId } from '../lib/icons';
 import { gmailIdOf, linksFromText, mailLinkOf, pickLinks } from '../lib/links';
-import { fetchMailForSummary, fetchThreadLinks, storedToken } from '../lib/google';
+import { fetchMailForSummary, fetchThreadLinks, signIn, storedToken } from '../lib/google';
 import { aiKey, summarizeMail } from '../lib/ai';
 
 const ExtIcon = () => (
@@ -98,12 +98,15 @@ export function TaskDetail({
   const [summing, setSumming] = useState(false);
   const [sumError, setSumError] = useState<string | null>(null);
   const [mailInput, setMailInput] = useState('');
+  // Google reste « connecté » même quand le jeton d'une heure a expiré : on le renouvelle sans écran de choix.
+  const googleOn = !!storedToken() || localStorage.getItem('dayboost.google.connected') === '1';
   const summarize = async (ref = mailRef, link = mailLink) => {
-    const token = storedToken();
-    if (!ref || !token || !aiKey()) return;
+    if (!ref || !googleOn || !aiKey()) return;
     setSumming(true);
     setSumError(null);
     try {
+      const token = storedToken() ?? (await signIn(true).catch(() => null));
+      if (!token) throw new Error("Google n'a pas pu renouveler la connexion : va dans Réglages et reconnecte Google.");
       const mail = await fetchMailForSummary(token, ref);
       const points = await summarizeMail(mail);
       const fresh = !t.mail || t.mail.threadId !== mail.threadId;
@@ -314,11 +317,11 @@ export function TaskDetail({
                   ))}
                 </ul>
               )}
-              {!t.mailSummary && !summing && !storedToken() && <p className="muted small">Connecte Google dans Réglages pour lire l'email.</p>}
-              {!t.mailSummary && !summing && storedToken() && !aiKey() && <p className="muted small">Ajoute ta clé Gemini dans Réglages pour résumer l'email.</p>}
+              {!t.mailSummary && !summing && !googleOn && <p className="muted small">Connecte Google dans Réglages pour lire l'email.</p>}
+              {!t.mailSummary && !summing && googleOn && !aiKey() && <p className="muted small">Ajoute ta clé Gemini dans Réglages pour résumer l'email.</p>}
               <div className="ai-foot">
                 <span className="muted small">{t.mailSummary ? `Par Gemini (${shortDate(t.mailSummary.at.slice(0, 10)).toLowerCase()}) ; il peut y avoir des erreurs.` : ''}</span>
-                {storedToken() && aiKey() && (
+                {googleOn && aiKey() && (
                   <button type="button" className="btn btn-sm" disabled={summing} onClick={() => void summarize()}>
                     {summing ? 'Résumé en cours…' : t.mailSummary ? 'Actualiser' : 'Résumer avec Gemini'}
                   </button>
