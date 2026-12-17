@@ -11,6 +11,7 @@ import { QuickAdd } from './components/QuickAdd';
 import { EventDetail, TaskDetail } from './components/Detail';
 import { Planner } from './components/Planner';
 import { WeekReview } from './components/Review';
+import { searchTasks } from './lib/search';
 import { THEME_LABEL, THEME_SHORT, setThemeMode, themeMode, type ThemeMode } from './lib/theme';
 import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, pushPrefs, pushServer, pushSupported, setPushPrefs, setPushServer, syncPush, testPush, type PushPrefs } from './lib/push';
 import { IconDefs } from './components/TaskIcon';
@@ -34,6 +35,15 @@ const SETTINGS: { id: SettingsId; label: string; color: string; icon: React.Reac
   { id: 'apparence', label: 'Apparence', color: 'var(--logo-violet)', icon: <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /> },
   { id: 'donnees', label: 'Données et synchro', color: 'var(--logo-mint)', icon: <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></> },
 ];
+
+function SearchIcon() {
+  return (
+    <svg className="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-3.5-3.5" />
+    </svg>
+  );
+}
 
 function Icon({ children }: { children: React.ReactNode }) {
   return (
@@ -331,6 +341,32 @@ export default function App() {
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const [openEvent, setOpenEvent] = useState<CalEvent | null>(null);
   const [showDone, setShowDone] = useState(false);
+  const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [searchTick, setSearchTick] = useState(0);
+  /** Ouvre « Tâches » et met le curseur dans la recherche. */
+  const openSearch = () => {
+    setView('taches');
+    setSearchTick((n) => n + 1);
+  };
+  useEffect(() => {
+    if (!searchTick) return;
+    searchRef.current?.focus();
+    searchRef.current?.select();
+  }, [searchTick]);
+  // « / » ou Ctrl/Cmd + K, n'importe où (hors champ de saisie) : rechercher une tâche.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const typing = !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
+      if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+        e.preventDefault();
+        openSearch();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
   const [planning, setPlanning] = useState(false);
   const [review, setReview] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>(themeMode);
@@ -761,9 +797,15 @@ export default function App() {
         {header(
           new Date().getHours() >= 18 ? 'Bonsoir' : 'Bonjour',
           longDate(new Date()),
-          <button type="button" className="btn" onClick={() => setReview(true)}>
-            Bilan<span className="hide-mobile"> de la semaine</span>
-          </button>,
+          <>
+            <button type="button" className="btn" onClick={openSearch} title="Rechercher une tâche ( / )" aria-label="Rechercher une tâche">
+              <SearchIcon />
+              <span className="hide-mobile">Rechercher</span>
+            </button>
+            <button type="button" className="btn" onClick={() => setReview(true)}>
+              Bilan<span className="hide-mobile"> de la semaine</span>
+            </button>
+          </>,
           true,
         )}
         <QuickAdd onAdd={add} onMail={addFromMail} />
@@ -824,6 +866,7 @@ export default function App() {
       </>
     );
   } else if (view === 'taches') {
+    const found = query.trim() ? searchTasks(tasks, query) : null;
     const visible = tasks.filter((t) => showDone || t.status !== 'fait');
     const byCat = new Map<string, Task[]>();
     for (const t of visible) {
@@ -834,6 +877,41 @@ export default function App() {
     content = (
       <>
         {header('Toutes les tâches', `${tasks.filter((t) => t.status !== 'fait').length} à faire`)}
+        <div className="search" role="search">
+          <SearchIcon />
+          <input
+            ref={searchRef}
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setQuery('');
+              } else if (e.key === 'Enter' && found?.length) {
+                setOpenTaskId(found[0].id);
+              }
+            }}
+            placeholder="Rechercher une tâche…"
+            aria-label="Rechercher une tâche"
+            autoComplete="off"
+            enterKeyHint="search"
+          />
+          {query && (
+            <button type="button" className="icon-btn" onClick={() => { setQuery(''); searchRef.current?.focus(); }} aria-label="Effacer la recherche">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
+          )}
+        </div>
+        {found ? (
+          <Board
+            title={`Résultats pour « ${query.trim()} »`}
+            color="var(--primary)"
+            rows={found.map((task) => ({ kind: 'task' as const, task }))}
+            {...boardProps}
+            empty="Aucune tâche ne correspond. Essaie un autre mot."
+          />
+        ) : (
+          <>
         <QuickAdd onAdd={add} onMail={addFromMail} />
         <label className="toggle">
           <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Afficher les tâches terminées
@@ -852,6 +930,8 @@ export default function App() {
             />
           ))}
         {visible.length === 0 && <p className="board-empty">Aucune tâche. Ajoute la première ci-dessus.</p>}
+          </>
+        )}
       </>
     );
   } else if (view === 'agenda') {
