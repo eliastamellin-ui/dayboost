@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CalEvent, Task } from './types';
 import {
+  ACCOUNTS_KEY,
+  accountToken,
+  addAccount as addGoogleAccount,
   configuredClientId,
+  extraAccounts,
   fetchEvents,
   fetchGoogleTasks,
   fetchMailFollowUps,
@@ -9,6 +13,8 @@ import {
   fetchLinkedThreads,
   fetchStarred,
   hasScope,
+  removeAccount as removeGoogleAccount,
+  renewAccount as renewGoogleAccount,
   signIn,
   signOut,
   storedToken,
@@ -35,6 +41,13 @@ export interface GoogleState {
   /** Emails liés à une tâche ouverte, sans étoile : suivis aussi pour leurs réponses */
   linked: MailItem[];
   verdicts: Record<string, Verdict>;
+  /** Autres boîtes Gmail suivies (emails étoilés et liés), en plus du compte principal */
+  accounts: string[];
+  /** Boîtes dont l'accès d'une heure a expiré : à renouveler d'un clic */
+  expiredAccounts: string[];
+  addAccount: () => Promise<string>;
+  renewAccount: (email: string) => Promise<void>;
+  removeAccount: (email: string) => void;
   connect: () => Promise<void>;
   sync: () => Promise<void>;
   disconnect: () => void;
@@ -49,6 +62,9 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
   const [starred, setStarred] = useLocalState<MailItem[]>('dayboost.cache.starred', []);
   const [linked, setLinked] = useLocalState<MailItem[]>('dayboost.cache.linkedMails', []);
   const [verdicts, setVerdicts] = useLocalState<Record<string, Verdict>>('dayboost.cache.verdicts', {});
+  const [accounts, setAccounts] = useLocalState<string[]>(ACCOUNTS_KEY, []);
+  // Relu après chaque synchro ou renouvellement, pour l'affichage « accès expiré ».
+  const [tokenTick, setTokenTick] = useState(0);
   const [lastSync, setLastSync] = useLocalState<string | null>('dayboost.lastSync', null);
   const [connected, setConnected] = useState(() => localStorage.getItem('dayboost.google.connected') === '1');
   const [syncing, setSyncing] = useState(false);
@@ -59,6 +75,22 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     async (token: string) => {
       // Chaque service est indépendant : si l'un échoue, les autres s'affichent quand même.
       const errors: string[] = [];
+      const extra = extraAccounts();
+      const tasks: Task[] = JSON.parse(localStorage.getItem(TASKS_KEY) || '[]');
+      // Conversations liées à une tâche ouverte de cette boîte (sans boîte : le compte principal), hors étoilées.
+      const linkedIds = (acc: string | undefined, st: MailItem[]) => {
+        const starredIds = new Set(st.map((m) => m.threadId));
+        const ids = tasks
+          .filter((t) => t.status !== 'fait' && !t.sample && (t.mail?.account || undefined) === acc)
+          .map((t) => taskThreadId(t))
+          .filter((id): id is string => !!id && !starredIds.has(id));
+        return [...new Set(ids)];
+      };
+      // Remplace les emails de cette boîte dans les listes, sans toucher à ceux des autres.
+      const keep = (acc: string | undefined, st: MailItem[], l: MailItem[]) => {
+        setStarred((prev) => [...prev.filter((m) => m.account !== acc && (!m.account || extra.includes(m.account))), ...st].sort((a, b) => b.date.localeCompare(a.date)));
+        setLinked((prev) => [...prev.filter((m) => m.account !== acc && (!m.account || extra.includes(m.account))), ...l]);
+      };
       const run = async <T,>(label: string, fn: () => Promise<T>, done: (v: T) => unknown) => {
         try {
           await done(await fn());
@@ -77,15 +109,22 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
         run('Gmail (propositions)', () => fetchMailSuggestions(token), setSuggestions),
         ...(cloudEnabled() && hasScope(DRIVE_APPDATA) ? [run('Synchro entre appareils', () => syncCloud(token), () => {})] : []),
         run('Gmail (étoilés)', () => fetchStarred(token), async (st) => {
-          setStarred(st);
           // Emails liés à une tâche ouverte mais pas étoilés : suivis aussi.
-          const tasks: Task[] = JSON.parse(localStorage.getItem(TASKS_KEY) || '[]');
-          const starredIds = new Set(st.map((m) => m.threadId));
-          const ids = [...new Set(tasks.filter((t) => t.status !== 'fait' && !t.sample).map((t) => taskThreadId(t)).filter((id): id is string => !!id && !starredIds.has(id)))];
-          await run('Gmail (emails liés)', () => fetchLinkedThreads(token, ids), setLinked);
+          const ids = linkedIds(undefined, st);
+          await run('Gmail (emails liés)', () => fetchLinkedThreads(token, ids), (l) => keep(undefined, st, l));
         }),
-      ]);
+        // Autres boîtes : leurs emails étoilés et liés, avec le jeton de chacune.
+        // Une boîte dont l'accès a expiré garde ses emails de la dernière synchro.
+        ...extra.map((acc) =>
+          run(`Gmail ${acc}`, async () => {
+            const t = accountToken(acc);
+            if (!t) return null;
+            const st = await fetchStarred(t, acc);
+            return { st, linked: await fetchLinkedThreads(t, linkedIds(acc, st), acc) };
+          }, (r) => r && keep(acc, r.st, r.linked)),
+        ),      ]);
       setLastSync(new Date().toISOString());
+      setTokenTick((n) => n + 1);
       setError(errors.length ? errors.join(' · ') : null);
     },
     [mergeGoogleTasks, setEvents, setMails, setFiles, setSuggestions, setStarred, setLinked, setVerdicts, setLastSync],
@@ -132,6 +171,58 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     setLinked([]);
   }, [setEvents, setMails, setFiles, setSuggestions, setStarred, setLinked]);
 
+  // Boîte ajoutée ou renouvelée : on resynchronise tout de suite (avec le compte principal s'il est encore valable).
+  const refresh = useCallback(async () => {
+    const t = storedToken();
+    if (!t || busy.current) return;
+    busy.current = true;
+    setSyncing(true);
+    try {
+      await pull(t);
+    } finally {
+      busy.current = false;
+      setSyncing(false);
+    }
+  }, [pull]);
+
+  const addAccount = useCallback(async () => {
+    setError(null);
+    const email = await addGoogleAccount();
+    const next = extraAccounts().includes(email) ? extraAccounts() : [...extraAccounts(), email];
+    // Écrit tout de suite : la synchro qui suit lit la liste ici.
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(next));
+    setAccounts(next);
+    void refresh();
+    return email;
+  }, [setAccounts, refresh]);
+
+  const renewAccount = useCallback(
+    async (email: string) => {
+      try {
+        await renewGoogleAccount(email);
+        void refresh();
+      } finally {
+        setTokenTick((n) => n + 1);
+      }
+    },
+    [refresh],
+  );
+
+  const removeAccount = useCallback(
+    (email: string) => {
+      removeGoogleAccount(email);
+      const next = extraAccounts().filter((x) => x !== email);
+      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(next));
+      setAccounts(next);
+      setStarred((s) => s.filter((m) => m.account !== email));
+      setLinked((s) => s.filter((m) => m.account !== email));
+    },
+    [setAccounts, setStarred, setLinked],
+  );
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const expiredAccounts = useMemo(() => accounts.filter((a) => !accountToken(a)), [accounts, tokenTick, syncing]);
+
   // Au lancement, synchronise si une session Google est encore valide, puis toutes les 15 min.
   useEffect(() => {
     if (!connected) return;
@@ -141,5 +232,5 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
-  return { connected, configured: !!configuredClientId(), syncing, lastSync, error, events, mails, files, suggestions, starred, linked, verdicts, connect, sync, disconnect };
+  return { connected, configured: !!configuredClientId(), syncing, lastSync, error, events, mails, files, suggestions, starred, linked, verdicts, accounts, expiredAccounts, addAccount, renewAccount, removeAccount, connect, sync, disconnect };
 }

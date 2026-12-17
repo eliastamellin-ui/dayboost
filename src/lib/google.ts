@@ -91,28 +91,40 @@ function loadScript(): Promise<void> {
   });
 }
 
-/** Ouvre la fenêtre Google si besoin. `silent` évite l'écran de choix quand l'accord est déjà donné. */
-export async function signIn(silent = false, extraScopes: string[] = []): Promise<string> {
+interface Granted {
+  token: string;
+  exp: number;
+  scope: string;
+}
+
+/** Demande un jeton à Google (fenêtre Google, ou rien de visible si l'accord est déjà donné). */
+async function requestToken(scopes: string[], prompt: string, loginHint?: string): Promise<Granted> {
   const clientId = configuredClientId();
   if (!clientId) throw new Error("L'identifiant Google (Client ID) n'est pas encore configuré. Va dans Réglages.");
   await loadScript();
   return new Promise((resolve, reject) => {
     const client = window.google!.accounts.oauth2.initTokenClient({
       client_id: clientId,
-      scope: [...SCOPES, ...extraScopes].join(' '),
-      // Ton adresse, pour que Google ne te redemande pas de choisir ton compte à chaque renouvellement.
-      login_hint: localStorage.getItem(EMAIL_KEY) || undefined,
+      scope: scopes.join(' '),
+      login_hint: loginHint,
       include_granted_scopes: true,
       callback: (r) => {
         if (r.error || !r.access_token) return reject(new Error(r.error_description || r.error || 'Connexion refusée'));
-        localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: r.access_token, exp: Date.now() + (r.expires_in ?? 3600) * 1000, scope: r.scope || '' }));
-        localStorage.setItem('dayboost.google.connected', '1');
-        resolve(r.access_token);
+        resolve({ token: r.access_token, exp: Date.now() + (r.expires_in ?? 3600) * 1000, scope: r.scope || '' });
       },
       error_callback: (e) => reject(new Error(e.message || 'Fenêtre Google fermée')),
     });
-    client.requestAccessToken({ prompt: silent ? '' : 'consent' });
+    client.requestAccessToken({ prompt });
   });
+}
+
+/** Ouvre la fenêtre Google si besoin. `silent` évite l'écran de choix quand l'accord est déjà donné. */
+export async function signIn(silent = false, extraScopes: string[] = []): Promise<string> {
+  // Ton adresse, pour que Google ne te redemande pas de choisir ton compte à chaque renouvellement.
+  const g = await requestToken([...SCOPES, ...extraScopes], silent ? '' : 'consent', localStorage.getItem(EMAIL_KEY) || undefined);
+  localStorage.setItem(TOKEN_KEY, JSON.stringify(g));
+  localStorage.setItem('dayboost.google.connected', '1');
+  return g.token;
 }
 
 export function signOut() {
@@ -120,6 +132,99 @@ export function signOut() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem('dayboost.google.connected');
   if (t && window.google) window.google.accounts.oauth2.revoke(t);
+}
+
+// ---------- Autres boîtes Gmail ----------
+// En plus du compte principal (Agenda, Tasks, Gmail), DayBoost peut lire d'autres boîtes Gmail ou Google Workspace
+// pour suivre leurs emails étoilés et liés à une tâche. Chacune a son propre jeton d'une heure, dans ce navigateur.
+
+/** Adresses des boîtes en plus du compte principal */
+export const ACCOUNTS_KEY = 'dayboost.google.accounts';
+const accountTokenKey = (email: string) => `dayboost.google.token:${email}`;
+const ACCOUNT_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly'];
+
+export function extraAccounts(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '[]') as string[];
+  } catch {
+    return [];
+  }
+}
+
+/** Adresse du compte principal (connue après la première synchro Gmail) */
+export const mainEmail = () => localStorage.getItem(EMAIL_KEY)?.toLowerCase() || '';
+
+/** Toutes tes adresses : un message écrit depuis l'une d'elles n'est jamais une « réponse ». */
+export const myAddresses = () => new Set([mainEmail(), ...extraAccounts()].filter(Boolean));
+
+function readGranted(key: string): Granted | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as Granted) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Jeton encore valable pour cette boîte (sans `account` : le compte principal). */
+export function accountToken(account?: string): string | null {
+  if (!account) return storedToken();
+  const g = readGranted(accountTokenKey(account));
+  return g && Date.now() < g.exp - 60_000 ? g.token : null;
+}
+
+export function accountHasScope(account: string | undefined, scope: string): boolean {
+  if (!account) return hasScope(scope);
+  return (readGranted(accountTokenKey(account))?.scope || '').split(' ').includes(scope);
+}
+
+function forgetToken(token: string) {
+  if (readGranted(TOKEN_KEY)?.token === token) localStorage.removeItem(TOKEN_KEY);
+  for (const a of extraAccounts()) if (readGranted(accountTokenKey(a))?.token === token) localStorage.removeItem(accountTokenKey(a));
+}
+
+/**
+ * Ajoute une boîte : Google te fait choisir le compte, puis on lit son adresse.
+ * Renvoie l'adresse (la liste des boîtes est tenue par l'app).
+ */
+export async function addAccount(): Promise<string> {
+  const g = await requestToken(ACCOUNT_SCOPES, 'select_account');
+  const email = (await api<{ emailAddress: string }>(g.token, 'https://gmail.googleapis.com/gmail/v1/users/me/profile')).emailAddress.toLowerCase();
+  if (email === mainEmail()) throw new Error(`${email} est déjà ton compte principal.`);
+  localStorage.setItem(accountTokenKey(email), JSON.stringify(g));
+  return email;
+}
+
+/** Renouvelle l'accès d'une boîte (fenêtre Google brève, sans écran de choix si l'accord est déjà donné). */
+export async function renewAccount(account: string, extraScopes: string[] = [], silent = true): Promise<string> {
+  const g = await requestToken([...ACCOUNT_SCOPES, ...extraScopes], silent ? '' : 'consent', account);
+  localStorage.setItem(accountTokenKey(account), JSON.stringify(g));
+  return g.token;
+}
+
+export function removeAccount(account: string) {
+  const g = readGranted(accountTokenKey(account));
+  localStorage.removeItem(accountTokenKey(account));
+  if (g && window.google) window.google.accounts.oauth2.revoke(g.token);
+}
+
+/** Jeton pour cette boîte avec ces droits : celui en mémoire s'il suffit, sinon Google en redonne un. */
+export async function tokenFor(account: string | undefined, scopes: string[] = []): Promise<string> {
+  const t = accountToken(account);
+  const ok = scopes.every((s) => accountHasScope(account, s));
+  if (t && ok) return t;
+  if (!account) return signIn(ok, scopes);
+  return renewAccount(account, scopes, ok);
+}
+
+/** Lien Gmail web d'une conversation, dans la bonne boîte. */
+export const threadLink = (threadId: string, account?: string) =>
+  account ? `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(account)}#all/${threadId}` : `https://mail.google.com/mail/u/0/#all/${threadId}`;
+
+/** Nom court d'une boîte : « ouiliving » pour elias@ouiliving.com, l'adresse entière pour un Gmail. */
+export function accountLabel(account: string): string {
+  const domain = account.split('@')[1] || '';
+  return /^(gmail|googlemail)\./.test(domain) || !domain ? account : domain.split('.')[0];
 }
 
 // Google limite le nombre d'appels simultanés (Gmail répond 403 « rateLimitExceeded » au-delà) :
@@ -153,7 +258,7 @@ async function api<T>(token: string, url: string, init?: { method: string; body:
       }),
     );
     if (res.status === 401) {
-      localStorage.removeItem(TOKEN_KEY);
+      forgetToken(token);
       throw new Error('Session Google expirée : reconnecte-toi.');
     }
     if (res.ok) return res.json() as Promise<T>;
@@ -260,6 +365,8 @@ export interface MailItem {
   link: string;
   /** Emails à suivre : dernier message de la conversation, arrivé après l'email étoilé et pas écrit par toi */
   reply?: MailReply;
+  /** Boîte d'où vient l'email, quand ce n'est pas le compte principal */
+  account?: string;
 }
 
 export interface MailReply {
@@ -453,12 +560,12 @@ const decodeEntities = (s: string) =>
  * Emails étoilés dans Gmail : ceux que tu veux suivre. Une ligne par conversation (le dernier message étoilé),
  * avec la réponse arrivée depuis, s'il y en a une : le dernier message de la conversation, écrit par quelqu'un d'autre que toi.
  */
-export async function fetchStarred(token: string): Promise<MailItem[]> {
-  let me = localStorage.getItem(EMAIL_KEY)?.toLowerCase();
-  if (!me) {
-    me = (await api<{ emailAddress: string }>(token, 'https://gmail.googleapis.com/gmail/v1/users/me/profile')).emailAddress.toLowerCase();
+export async function fetchStarred(token: string, account?: string): Promise<MailItem[]> {
+  if (!account && !mainEmail()) {
+    const me = (await api<{ emailAddress: string }>(token, 'https://gmail.googleapis.com/gmail/v1/users/me/profile')).emailAddress.toLowerCase();
     localStorage.setItem(EMAIL_KEY, me);
   }
+  const mine = myAddresses();
   const res = await api<{ threads?: { id: string; historyId: string }[] }>(
     token,
     `https://gmail.googleapis.com/gmail/v1/users/me/threads?${new URLSearchParams({ q: 'is:starred newer_than:1y', maxResults: '30' })}`,
@@ -471,7 +578,7 @@ export async function fetchStarred(token: string): Promise<MailItem[]> {
       if (!m) return null;
       const last = msgs[msgs.length - 1];
       const reply =
-        last && last.id !== m.id && Number(last.internalDate) > Number(m.internalDate) && emailOf(header(last, 'From')) !== me
+        last && last.id !== m.id && Number(last.internalDate) > Number(m.internalDate) && !mine.has(emailOf(header(last, 'From')))
           ? { id: last.id, from: cleanFrom(header(last, 'From')), snippet: decodeEntities(last.snippet || ''), date: new Date(Number(last.internalDate)).toISOString() }
           : undefined;
       return {
@@ -482,7 +589,8 @@ export async function fetchStarred(token: string): Promise<MailItem[]> {
         snippet: decodeEntities(m.snippet || ''),
         date: new Date(Number(m.internalDate)).toISOString(),
         kind: 'suivi' as const,
-        link: `https://mail.google.com/mail/u/0/#all/${id}`,
+        link: threadLink(id, account),
+        account,
         reply,
       };
     }),
@@ -494,8 +602,8 @@ export async function fetchStarred(token: string): Promise<MailItem[]> {
  * Conversations liées à une tâche sans être étoilées (« Email lié » d'une tâche) : on regarde leur dernier message.
  * S'il vient de quelqu'un d'autre que toi, il est donné comme réponse ; l'app ignore celui qu'elle voit au moment du lien.
  */
-export async function fetchLinkedThreads(token: string, threadIds: string[]): Promise<MailItem[]> {
-  const me = localStorage.getItem(EMAIL_KEY)?.toLowerCase() || '';
+export async function fetchLinkedThreads(token: string, threadIds: string[], account?: string): Promise<MailItem[]> {
+  const mine = myAddresses();
   const items = await Promise.all(
     threadIds.slice(0, 40).map(async (id): Promise<MailItem | null> => {
       const th = await api<{ messages?: GMsg[] }>(
@@ -505,7 +613,7 @@ export async function fetchLinkedThreads(token: string, threadIds: string[]): Pr
       const msgs = (th?.messages || []).filter((m) => !m.labelIds?.includes('DRAFT'));
       const last = msgs[msgs.length - 1];
       if (!last) return null;
-      const fromMe = !!me && emailOf(header(last, 'From')) === me;
+      const fromMe = mine.has(emailOf(header(last, 'From')));
       const date = new Date(Number(last.internalDate)).toISOString();
       return {
         id: last.id,
@@ -515,7 +623,8 @@ export async function fetchLinkedThreads(token: string, threadIds: string[]): Pr
         snippet: decodeEntities(last.snippet || ''),
         date,
         kind: 'suivi' as const,
-        link: `https://mail.google.com/mail/u/0/#all/${id}`,
+        link: threadLink(id, account),
+        account,
         reply: fromMe ? undefined : { id: last.id, from: cleanFrom(header(last, 'From')), snippet: decodeEntities(last.snippet || ''), date },
       };
     }),
@@ -626,7 +735,7 @@ export async function fetchMailForSummary(token: string, ref: { kind: 'thread' |
   if (!th) {
     // Lien vers un seul message (ou ancien id) : on retrouve sa conversation.
     const m = await api<{ threadId: string }>(token, `https://gmail.googleapis.com/gmail/v1/users/me/messages/${ref.id}?format=minimal`).catch(() => {
-      throw new Error("Email introuvable : vérifie que le lien vient bien du compte Gmail connecté à DayBoost.");
+      throw new Error("Email introuvable : vérifie que le lien vient bien d'une boîte connectée à DayBoost.");
     });
     th = await api<{ id: string; messages?: FullMsg[] }>(token, url(m.threadId));
   }
@@ -650,6 +759,39 @@ export async function fetchMailForSummary(token: string, ref: { kind: 'thread' |
       };
     }),
   };
+}
+
+/**
+ * Comme fetchMailForSummary, mais cherche l'email dans la bonne boîte : celle donnée, celle écrite dans le lien
+ * (…?authuser=adresse), sinon le compte principal puis chaque autre boîte connectée.
+ */
+export async function fetchMailAnyAccount(
+  ref: { kind: 'thread' | 'message'; id: string },
+  account?: string,
+  link?: string,
+): Promise<{ mail: MailForSummary; account?: string }> {
+  let fromLink: string | undefined;
+  try {
+    const u = link ? new URL(link).searchParams.get('authuser') : null;
+    if (u?.includes('@')) fromLink = u.toLowerCase();
+  } catch {
+    /* pas une adresse */
+  }
+  const known = new Set(extraAccounts());
+  const first = account ?? (fromLink && known.has(fromLink) ? fromLink : undefined);
+  const order = first !== undefined ? [first] : [undefined, ...known];
+  let lastError: Error | null = null;
+  for (const acc of order) {
+    // En cherchant dans toutes les boîtes, on saute celles dont l'accès a expiré (pas de fenêtre Google en rafale).
+    if (order.length > 1 && acc && !accountToken(acc)) continue;
+    try {
+      const token = await tokenFor(acc);
+      return { mail: await fetchMailForSummary(token, ref), account: acc };
+    } catch (e) {
+      lastError = e as Error;
+    }
+  }
+  throw order.length > 1 ? new Error("Email introuvable dans tes boîtes connectées : vérifie que sa boîte est ajoutée dans Réglages > Comptes.") : lastError!;
 }
 
 // ---------- Google Drive ----------

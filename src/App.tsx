@@ -17,7 +17,7 @@ import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, p
 import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
-import { GMAIL_MODIFY, archiveThread, configuredClientId, fetchMailForSummary, hasScope, signIn, storedToken, type MailItem } from './lib/google';
+import { GMAIL_MODIFY, accountLabel, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
 import { LINKED_KNOWN, SEEN_KEY, clearReplyNotifications, isNewReply, notifyReplies, replyKey } from './lib/replies';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
@@ -208,6 +208,7 @@ function StarredBoard({
               <a className="cell-title" href={m.link} target="_blank" rel="noreferrer" title="Ouvrir l'email dans Gmail" onClick={() => isNew && onSeen(m)}>
                 <span className="t">{m.subject}</span>
                 <span className="s">
+                  {m.account && <span className="mail-account" title={m.account}>{accountLabel(m.account)}</span>}
                   {isNew ? `Réponse de ${m.reply!.from} ${ago(m.reply!.date)} : ${m.reply!.snippet}` : `De ${m.from} · reçu ${ago(m.date)}`}
                 </span>
               </a>
@@ -424,6 +425,7 @@ export default function App() {
       setCloudBusy(false);
     }
   };
+  const [accountMsg, setAccountMsg] = useState<string | null>(null);
   const [aiInput, setAiInput] = useState('');
   const [aiSaved, setAiSaved] = useState(() => !!aiKey());
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
@@ -531,7 +533,7 @@ export default function App() {
     setHiddenMails((h) => [...h.slice(-500), `${m.threadId}:${m.id}`]);
     try {
       // Le premier archivage demande à Google le droit de modifier Gmail (une seule fois).
-      const token = hasScope(GMAIL_MODIFY) && storedToken() ? storedToken()! : await signIn(false, [GMAIL_MODIFY]);
+      const token = await tokenFor(m.account, [GMAIL_MODIFY]);
       await archiveThread(token, m.threadId, labels);
     } catch (e) {
       setMailError(`L'email est retiré de la liste, mais Gmail ne l'a pas archivé : ${(e as Error).message}`);
@@ -574,21 +576,29 @@ export default function App() {
     if (!g.connected) return;
     // Une seule tentative automatique toutes les 30 minutes : si la fenêtre Google est fermée ou refusée,
     // on ne la réaffiche pas à chaque clic (un bandeau « Reconnecter » prend le relais).
+    // Les autres boîtes suivent, une par contact (Google n'ouvre qu'une fenêtre par clic).
     const onTouch = () => {
-      if (storedToken()) return;
-      const last = Number(localStorage.getItem('dayboost.google.autoRenewAt') || 0);
-      if (Date.now() - last < 30 * 60 * 1000) return;
-      localStorage.setItem('dayboost.google.autoRenewAt', String(Date.now()));
-      void g.sync();
+      const due = (key: string) => {
+        const last = Number(localStorage.getItem(key) || 0);
+        if (Date.now() - last < 30 * 60 * 1000) return false;
+        localStorage.setItem(key, String(Date.now()));
+        return true;
+      };
+      if (!storedToken()) {
+        if (due('dayboost.google.autoRenewAt')) void g.sync();
+        return;
+      }
+      const acc = g.expiredAccounts.find((a) => due(`dayboost.google.autoRenewAt:${a}`));
+      if (acc) void g.renewAccount(acc).catch(() => {});
     };
     window.addEventListener('pointerdown', onTouch, true);
     return () => window.removeEventListener('pointerdown', onTouch, true);
-  }, [g.connected, g.sync]);
+  }, [g.connected, g.sync, g.expiredAccounts, g.renewAccount]);
   const starredToTask = (m: MailItem) => {
     const t = newTask({
       title: m.subject.replace(/^((re|tr|fwd?|fw)\s*:\s*)+/i, '').trim() || m.subject,
       category: 'Email',
-      mail: { threadId: m.threadId, link: m.link, from: m.from },
+      mail: { threadId: m.threadId, link: m.link, from: m.from, account: m.account },
       notes: `Email de ${m.from} :\n« ${m.snippet} »`,
     });
     upsert(t);
@@ -596,7 +606,7 @@ export default function App() {
   };
   // Email étoilé relié à une tâche déjà existante : la tâche garde tout, elle reçoit juste l'email (et son résumé sera refait).
   const linkStarred = (m: MailItem, t: Task) => {
-    patchMany(new Map([[t.id, { mail: { threadId: m.threadId, link: m.link, from: m.from }, mailSummary: undefined, links: undefined }]]));
+    patchMany(new Map([[t.id, { mail: { threadId: m.threadId, link: m.link, from: m.from, account: m.account }, mailSummary: undefined, links: undefined }]]));
   };
   const suggestionToTask = (s: Suggestion) => {
     const t = newTask({
@@ -631,9 +641,8 @@ export default function App() {
   const addFromMail = async (link: string) => {
     const ref = gmailIdOf(link);
     if (!ref) throw new Error("Ce n'est pas un lien Gmail.");
-    const token = storedToken() ?? (g.connected ? await signIn(true).catch(() => null) : null);
-    if (!token) throw new Error("Connecte Google dans Réglages pour que DayBoost puisse lire l'email.");
-    const mail = await fetchMailForSummary(token, ref);
+    if (!g.connected) throw new Error("Connecte Google dans Réglages pour que DayBoost puisse lire l'email.");
+    const { mail, account } = await fetchMailAnyAccount(ref, undefined, link);
     const already = taskForThread(tasks, mail.threadId);
     if (already) {
       setOpenTaskId(already.id);
@@ -651,7 +660,7 @@ export default function App() {
         priority: mt.priority,
         category: mt.category,
         steps: mt.steps.map((title) => ({ id: uid(), title, done: false })),
-        mail: { threadId: mail.threadId, link, from: mail.from },
+        mail: { threadId: mail.threadId, link, from: mail.from, account },
         mailSummary: mt.points.length ? { points: mt.points, at: now, threadId: mail.threadId } : undefined,
       }),
       true,
@@ -782,7 +791,7 @@ export default function App() {
 
   const panel: SettingsId = settingsTab ?? 'comptes';
   const settingsStatus: Record<SettingsId, string> = {
-    comptes: [g.connected ? 'Google connecté' : 'Google non connecté', aiSaved ? 'Gemini prêt' : 'Gemini sans clé'].join(' · '),
+    comptes: [g.connected ? 'Google connecté' : 'Google non connecté', ...(g.accounts.length ? [`${g.accounts.length} autre${g.accounts.length > 1 ? 's' : ''} boîte${g.accounts.length > 1 ? 's' : ''}`] : []), aiSaved ? 'Gemini prêt' : 'Gemini sans clé'].join(' · '),
     notifications: pushOn ? 'Activées sur cet appareil' : 'Désactivées',
     planning: carryOver ? 'Report automatique activé' : 'Report automatique désactivé',
     apparence: THEME_SHORT[theme],
@@ -825,6 +834,16 @@ export default function App() {
           <p className="banner">
             Ta connexion Google a expiré (elle dure 1 heure).{' '}
             <button type="button" className="link-btn" onClick={() => void g.sync()}>Reconnecter</button>
+          </p>
+        )}
+        {g.connected && storedToken() && g.expiredAccounts.length > 0 && !g.syncing && (
+          <p className="banner">
+            L'accès à {g.expiredAccounts.length > 1 ? 'tes autres boîtes a' : `ta boîte ${accountLabel(g.expiredAccounts[0])} a`} expiré.{' '}
+            {g.expiredAccounts.map((a) => (
+              <button key={a} type="button" className="link-btn" onClick={() => void g.renewAccount(a).catch(() => {})}>
+                Reconnecter{g.expiredAccounts.length > 1 ? ` ${accountLabel(a)}` : ''}
+              </button>
+            ))}
           </p>
         )}
         {g.error && <p className="banner banner-error" role="alert">{g.error}</p>}
@@ -1005,6 +1024,47 @@ export default function App() {
                 </button>
               )}
               {g.error && <p className="banner banner-error" role="alert">{g.error}</p>}
+            </section>
+            <section className="card">
+              <h2>Autres boîtes mail</h2>
+              <p className="muted">
+                Ajoute tes autres adresses Gmail ou Google Workspace (une adresse pro, par exemple). DayBoost y suit les emails étoilés et ceux liés à une
+                tâche, et te prévient quand une réponse arrive. Seule la lecture des emails est demandée ; l'agenda et les tâches restent ceux du compte principal.
+              </p>
+              {g.accounts.length > 0 && (
+                <ul className="account-list">
+                  {g.accounts.map((a) => {
+                    const expired = g.expiredAccounts.includes(a);
+                    return (
+                      <li key={a}>
+                        <span className="account-email">{a}</span>
+                        <span className={`chip ${expired ? '' : 'ok'}`}>{expired ? 'Accès expiré' : 'Connectée'}</span>
+                        {expired && (
+                          <button type="button" className="btn btn-sm" onClick={() => void g.renewAccount(a).catch((e) => setAccountMsg((e as Error).message))}>
+                            Reconnecter
+                          </button>
+                        )}
+                        <button type="button" className="btn btn-sm btn-ghost-danger" onClick={() => g.removeAccount(a)}>Retirer</button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <button
+                type="button"
+                className="btn"
+                disabled={!g.connected || g.syncing}
+                onClick={() => {
+                  setAccountMsg(null);
+                  g.addAccount()
+                    .then((email) => setAccountMsg(`${email} ajoutée. Ses emails étoilés arrivent dans « Emails à suivre ».`))
+                    .catch((e) => setAccountMsg((e as Error).message));
+                }}
+              >
+                Ajouter une boîte mail
+              </button>
+              {!g.connected && <p className="muted small">Connecte d'abord ton compte Google principal.</p>}
+              {accountMsg && <p className="muted small" role="status">{accountMsg}</p>}
             </section>
             <section className="card">
               <h2><label htmlFor="ai-key">Clé IA (Gemini)</label></h2>

@@ -8,7 +8,7 @@ import { Pill } from './Board';
 import { IconGlyph, taskIconId } from './TaskIcon';
 import { ICON_LABEL, ICON_PATHS, type IconId } from '../lib/icons';
 import { gmailIdOf, linksFromText, mailLinkOf, pickLinks } from '../lib/links';
-import { fetchMailForSummary, fetchThreadLinks, signIn, storedToken, type MailItem } from '../lib/google';
+import { accountToken, fetchMailAnyAccount, fetchThreadLinks, type MailItem } from '../lib/google';
 import { aiKey, summarizeMail } from '../lib/ai';
 
 const ExtIcon = () => (
@@ -76,8 +76,10 @@ export function TaskDetail({
   const threadId = mailRef?.id;
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
-  const getLinks = async (id = threadId) => {
-    const token = storedToken();
+  // Boîte de l'email lié (sans : le compte principal)
+  const account = t.mail?.account;
+  const getLinks = async (id = threadId, acc = account) => {
+    const token = accountToken(acc);
     if (!id || !token) return;
     setFetching(true);
     setFetchError(null);
@@ -95,7 +97,7 @@ export function TaskDetail({
     }
   };
   useEffect(() => {
-    if (threadId && t.links === undefined && storedToken()) void getLinks();
+    if (threadId && t.links === undefined && accountToken(account)) void getLinks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.id]);
 
@@ -104,27 +106,27 @@ export function TaskDetail({
   const [sumError, setSumError] = useState<string | null>(null);
   const [mailInput, setMailInput] = useState('');
   // Google reste « connecté » même quand le jeton d'une heure a expiré : on le renouvelle sans écran de choix.
-  const googleOn = !!storedToken() || localStorage.getItem('dayboost.google.connected') === '1';
+  const googleOn = !!accountToken() || localStorage.getItem('dayboost.google.connected') === '1';
   const summarize = async (ref = mailRef, link = mailLink) => {
     if (!ref || !googleOn || !aiKey()) return;
     setSumming(true);
     setSumError(null);
     try {
-      const token = storedToken() ?? (await signIn(true).catch(() => null));
-      if (!token) throw new Error("Google n'a pas pu renouveler la connexion : va dans Réglages et reconnecte Google.");
-      const mail = await fetchMailForSummary(token, ref);
+      // Email collé sans boîte connue : on le cherche dans chaque boîte connectée.
+      const known = t.mail && t.mail.threadId === ref.id ? t.mail.account : undefined;
+      const { mail, account: acc } = await fetchMailAnyAccount(ref, known, link);
       const points = await summarizeMail(mail);
       const fresh = !t.mail || t.mail.threadId !== mail.threadId;
       setT((cur) => {
         const next: Task = {
           ...cur,
-          mail: { threadId: mail.threadId, link: cur.mail?.link || link || '', from: cur.mail?.from || mail.from },
+          mail: { threadId: mail.threadId, link: cur.mail?.link || link || '', from: cur.mail?.from || mail.from, account: acc },
           mailSummary: { points, at: new Date().toISOString(), threadId: mail.threadId },
         };
         onSave(next);
         return next;
       });
-      if (fresh || t.links === undefined) void getLinks(mail.threadId);
+      if (fresh || t.links === undefined) void getLinks(mail.threadId, acc);
     } catch (e) {
       setSumError((e as Error).message);
     } finally {
@@ -134,7 +136,7 @@ export function TaskDetail({
   useEffect(() => {
     // Pas encore de résumé, ou une réponse est arrivée depuis le dernier : Gemini le refait.
     const stale = !!reply?.reply && !!t.mailSummary && t.mailSummary.at < reply.reply.date;
-    if (mailRef && (!t.mailSummary || stale) && storedToken() && aiKey()) void summarize();
+    if (mailRef && (!t.mailSummary || stale) && accountToken(account) && aiKey()) void summarize();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.id, reply?.reply?.id]);
   const linkMail = (raw: string) => {
@@ -387,7 +389,7 @@ export function TaskDetail({
           {threadId && !fetching && t.links !== undefined && t.links.length === 0 && myLinks.length === 0 && (
             <p className="muted small">Aucun lien d'action trouvé dans l'email : ouvre-le pour le traiter.</p>
           )}
-          {threadId && !fetching && t.links === undefined && !storedToken() && (
+          {threadId && !fetching && t.links === undefined && !accountToken(account) && (
             <p className="muted small">Connecte Google pour retrouver les liens de l'email (signer, payer…).</p>
           )}
           {addingLink ? (
