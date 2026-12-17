@@ -161,6 +161,19 @@ a { color: var(--primary-ink); }
 .chip.ok { background: var(--t-done-bg); color: var(--t-done-ink); }
 .quickadd-preview .chip:first-of-type { background: var(--t-event-bg); color: var(--t-event-ink); }
 
+/* ---------- Recherche de tâches ---------- */
+.search {
+  display: flex; align-items: center; gap: 6px; background: var(--surface); padding: 4px 6px 4px 16px; border-radius: 16px;
+  border: 1px solid var(--line-strong); box-shadow: var(--shadow);
+}
+.search:focus-within { border-color: var(--primary); }
+.search .search-icon { color: var(--ink-2); flex: none; }
+.search input { flex: 1; min-width: 0; height: 44px; border: 0; outline: none; padding: 0 6px; font-size: 16px; font-weight: 600; background: transparent; color: inherit; }
+.search input::placeholder { color: var(--ink-faint); font-weight: 500; }
+.search input::-webkit-search-cancel-button { display: none; }
+.page-head .btn .search-icon { margin-right: 6px; }
+@media (max-width: 860px) { .page-head .btn .search-icon { margin-right: 0; } }
+
 /* ---------- En-tête du jour (bento) ---------- */
 .hero { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
 .hero:has(> :only-child) { grid-template-columns: minmax(0, 620px); }
