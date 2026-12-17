@@ -228,6 +228,10 @@ a { color: var(--primary-ink); }
 .cell-title .t { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell-title .t.done { text-decoration: line-through; color: var(--ink-faint); }
 .cell-title .s { font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-account { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 999px; background: var(--t-todo-bg); color: var(--t-todo-ink); font-size: 11px; font-weight: 800; vertical-align: 1px; }
+.account-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.account-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.account-email { flex: 1 1 200px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .cell, .cell-pill { display: flex; align-items: center; justify-content: flex-start; padding: 0 8px; font-size: 14px; font-weight: 600; color: var(--ink-3); }
 .cell-pill { position: relative; }
 

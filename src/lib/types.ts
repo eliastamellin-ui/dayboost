@@ -26,8 +26,8 @@ export interface Task {
   updatedAt: string;
   source?: { kind: 'gtask'; id: string; listId: string; listTitle: string };
   sample?: boolean;
-  /** Email d'origine (tâche créée depuis Gmail) */
-  mail?: { threadId: string; link: string; from: string };
+  /** Email d'origine (tâche créée depuis Gmail). `account` : la boîte, quand ce n'est pas le compte principal */
+  mail?: { threadId: string; link: string; from: string; account?: string };
   /** Résumé de l'email lié, fait par Gemini (points courts) */
   mailSummary?: { points: string[]; at: string; threadId: string };
   /** Liens utiles trouvés dans l'email : signer, payer, consulter… (undefined = pas encore cherchés) */
