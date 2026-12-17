@@ -11,7 +11,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(title, {
       body: data.body || '',
       tag: data.tag || undefined,
-      icon: 'icon-192.png',
+      // Pas d'« icon » : sur Android il s'affiche en grand à droite, en double du logo de l'app déjà à gauche.
       badge: 'icon-192.png',
       data: { url: data.url || './' },
     }),
