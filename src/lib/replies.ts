@@ -1,0 +1,41 @@
+import type { MailItem } from './google';
+import { pushEnabled, pushPrefs } from './push';
+
+/**
+ * Réponses aux emails à suivre (étoilés) : une réponse est « nouvelle » tant que tu ne l'as pas ouverte
+ * (ou marquée vue). La liste des réponses vues voyage entre appareils avec la synchro.
+ */
+export const SEEN_KEY = 'dayboost.mails.repliesSeen';
+const NOTIFIED_KEY = 'dayboost.mails.repliesNotified';
+
+/** Au-delà, une réponse jamais ouverte n'est plus signalée (évite de remonter de vieux échanges). */
+const NEW_FOR_DAYS = 30;
+/** Une réponse plus vieille que ça ne déclenche plus de notification (l'app n'était pas ouverte entre-temps). */
+const NOTIFY_FOR_DAYS = 3;
+
+export const replyKey = (m: MailItem) => (m.reply ? `${m.threadId}:${m.reply.id}` : '');
+
+export function isNewReply(m: MailItem, seen: string[]): boolean {
+  if (!m.reply) return false;
+  const age = (Date.now() - new Date(m.reply.date).getTime()) / 86400_000;
+  return age < NEW_FOR_DAYS && !seen.includes(replyKey(m));
+}
+
+/** Notification sur cet appareil pour chaque nouvelle réponse pas encore signalée. */
+export async function notifyReplies(mails: MailItem[], seen: string[], subjectOf: (m: MailItem) => string = (m) => m.subject) {
+  if (!pushEnabled() || !pushPrefs().replies || !('serviceWorker' in navigator)) return;
+  const notified: string[] = JSON.parse(localStorage.getItem(NOTIFIED_KEY) || '[]');
+  const fresh = mails.filter(
+    (m) => isNewReply(m, seen) && !notified.includes(replyKey(m)) && Date.now() - new Date(m.reply!.date).getTime() < NOTIFY_FOR_DAYS * 86400_000,
+  );
+  if (!fresh.length) return;
+  localStorage.setItem(NOTIFIED_KEY, JSON.stringify([...notified, ...fresh.map(replyKey)].slice(-300)));
+  const reg = await navigator.serviceWorker.ready;
+  for (const m of fresh)
+    await reg.showNotification(`Réponse de ${m.reply!.from}`, {
+      body: `${subjectOf(m)}\n${m.reply!.snippet}`.slice(0, 300),
+      tag: `reply:${m.threadId}`,
+      badge: 'icon-192.png',
+      data: { url: './' },
+    });
+}

@@ -258,6 +258,15 @@ export interface MailItem {
   date: string; // ISO
   kind: 'a_repondre' | 'en_attente' | 'suivi';
   link: string;
+  /** Emails à suivre : dernier message de la conversation, arrivé après l'email étoilé et pas écrit par toi */
+  reply?: MailReply;
+}
+
+export interface MailReply {
+  id: string;
+  from: string;
+  snippet: string;
+  date: string; // ISO
 }
 
 interface GMsg {
@@ -440,32 +449,45 @@ export async function fetchMailSuggestions(token: string): Promise<Suggestion[]>
 const decodeEntities = (s: string) =>
   s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
-/** Emails étoilés dans Gmail : ceux que tu veux suivre. */
+/**
+ * Emails étoilés dans Gmail : ceux que tu veux suivre. Une ligne par conversation (le dernier message étoilé),
+ * avec la réponse arrivée depuis, s'il y en a une : le dernier message de la conversation, écrit par quelqu'un d'autre que toi.
+ */
 export async function fetchStarred(token: string): Promise<MailItem[]> {
-  const res = await api<{ messages?: { id: string }[] }>(
+  let me = localStorage.getItem(EMAIL_KEY)?.toLowerCase();
+  if (!me) {
+    me = (await api<{ emailAddress: string }>(token, 'https://gmail.googleapis.com/gmail/v1/users/me/profile')).emailAddress.toLowerCase();
+    localStorage.setItem(EMAIL_KEY, me);
+  }
+  const res = await api<{ threads?: { id: string; historyId: string }[] }>(
     token,
-    `https://gmail.googleapis.com/gmail/v1/users/me/messages?${new URLSearchParams({ q: 'is:starred newer_than:1y', maxResults: '30' })}`,
+    `https://gmail.googleapis.com/gmail/v1/users/me/threads?${new URLSearchParams({ q: 'is:starred newer_than:1y', maxResults: '30' })}`,
   );
   const items = await Promise.all(
-    (res.messages || []).map(async ({ id }) => {
-      const m = await getMeta(token, id, ['From', 'Subject']);
+    (res.threads || []).map(async ({ id, historyId }): Promise<MailItem | null> => {
+      const msgs = (await getThread(token, id, historyId, ['From', 'Subject'])).filter((m) => !m.labelIds?.includes('DRAFT'));
+      const starred = msgs.filter((m) => m.labelIds?.includes('STARRED'));
+      const m = starred[starred.length - 1];
+      if (!m) return null;
+      const last = msgs[msgs.length - 1];
+      const reply =
+        last && last.id !== m.id && Number(last.internalDate) > Number(m.internalDate) && emailOf(header(last, 'From')) !== me
+          ? { id: last.id, from: cleanFrom(header(last, 'From')), snippet: decodeEntities(last.snippet || ''), date: new Date(Number(last.internalDate)).toISOString() }
+          : undefined;
       return {
         id: m.id,
-        threadId: m.threadId,
+        threadId: id,
         from: cleanFrom(header(m, 'From')),
-        subject: header(m, 'Subject') || '(sans objet)',
+        subject: header(m, 'Subject') || header(msgs[0], 'Subject') || '(sans objet)',
         snippet: decodeEntities(m.snippet || ''),
         date: new Date(Number(m.internalDate)).toISOString(),
         kind: 'suivi' as const,
-        link: `https://mail.google.com/mail/u/0/#all/${m.threadId}`,
+        link: `https://mail.google.com/mail/u/0/#all/${id}`,
+        reply,
       };
     }),
   );
-  // Une ligne par conversation, la plus récente.
-  saveMsgCache();
-  const byThread = new Map<string, MailItem>();
-  for (const it of items.sort((a, b) => b.date.localeCompare(a.date))) if (!byThread.has(it.threadId)) byThread.set(it.threadId, it);
-  return [...byThread.values()];
+  return items.filter((x): x is MailItem => !!x).sort((a, b) => b.date.localeCompare(a.date));
 }
 
 interface GPart {

@@ -17,8 +17,10 @@ export interface PushPrefs {
   taskTime: boolean;
   events: boolean;
   eventsBefore: number; // minutes
+  /** Réponse reçue sur un email à suivre (vu à la synchro Gmail de l'app) */
+  replies: boolean;
 }
-export const DEFAULT_PREFS: PushPrefs = { morning: true, morningAt: '08:30', taskTime: true, events: true, eventsBefore: 30 };
+export const DEFAULT_PREFS: PushPrefs = { morning: true, morningAt: '08:30', taskTime: true, events: true, eventsBefore: 30, replies: true };
 
 export const pushServer = () => (localStorage.getItem(SERVER_KEY) || window.DAYBOOST_CONFIG?.pushServer || '').replace(/\/+$/, '');
 export const setPushServer = (url: string) => {

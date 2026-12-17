@@ -409,7 +409,7 @@ a { color: var(--primary-ink); }
 .select-warn { font-size: 14px; color: #ffc4b4; }
 
 /* Propositions tirées des emails */
-.suggest-row { grid-template-columns: minmax(200px, 3fr) 104px 120px minmax(300px, auto); }
+.suggest-row { grid-template-columns: minmax(200px, 3fr) 156px 110px minmax(300px, auto); }
 .suggest-row .cell-title { color: inherit; text-decoration: none; }
 .suggest-row .cell-title:hover .t { text-decoration: underline; }
 .suggest-actions { gap: 6px; padding: 8px 12px; justify-content: flex-end; flex-wrap: wrap; }
@@ -466,7 +466,7 @@ a { color: var(--primary-ink); }
   .cell-title { padding: 8px 8px 8px 12px; gap: 10px; }
   .task-icon { width: 36px; height: 36px; border-radius: 12px; }
   .task-icon svg { width: 19px; height: 19px; }
-  .suggest-row { grid-template-columns: minmax(0, 1fr) 104px; }
+  .suggest-row { grid-template-columns: minmax(0, 1fr) minmax(104px, auto); }
   .board-row.selectable { grid-template-columns: 38px 34px minmax(0, 1fr) auto; }
   .cell-pill { padding: 0 10px 0 4px; }
   .pill { font-size: 12px; padding: 0 10px; height: 28px; }
@@ -574,3 +574,16 @@ a { color: var(--primary-ink); }
 /* Proposition affichée par-dessus la fiche ouverte (ex. retirer l'étoile d'un email après avoir terminé sa tâche) */
 .toast.toast-top { z-index: 60; }
 .toast-top .btn { white-space: nowrap; }
+
+/* Nouvelle réponse sur un email à suivre */
+.reply-badge {
+  display: inline-flex; align-items: center; gap: 5px; margin-right: 8px; padding: 1px 8px; border-radius: 99px;
+  font-size: 11.5px; font-weight: 800; background: var(--t-late-bg); color: var(--t-late-ink); vertical-align: 1px;
+}
+.reply-badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--c-late); }
+.suggest-row.has-reply { background: color-mix(in srgb, var(--t-late-bg) 45%, transparent); }
+.reply-banner { margin-bottom: 10px; padding: 10px 12px; border-radius: 14px; background: var(--t-late-bg); display: grid; gap: 4px; }
+.reply-banner p { margin: 0; }
+.reply-banner .reply-badge { justify-self: start; background: var(--surface); }
+.reply-banner .muted { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.reply-actions { display: flex; gap: 8px; margin-top: 4px; }
