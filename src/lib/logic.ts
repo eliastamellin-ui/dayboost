@@ -53,6 +53,16 @@ export function lateSince(t: Task, today = todayISO()): string | undefined {
   return dates.sort()[0];
 }
 
+/** En retard seulement à cause d'une étape datée (le jour prévu et la deadline ne sont pas dépassés). */
+export function lateByStepOnly(t: Task, today = todayISO()): boolean {
+  return isLate(t, today) && !(t.date && t.date < today) && !(t.deadline && t.deadline < today);
+}
+
+/** « En retard », ou « Étape en retard » quand seule une étape datée est dépassée. */
+export function lateLabel(t: Task, today = todayISO()): string {
+  return lateByStepOnly(t, today) ? 'Étape en retard' : 'En retard';
+}
+
 export function toneOf(t: Task): Tone {
   return statusTone(t.status);
 }

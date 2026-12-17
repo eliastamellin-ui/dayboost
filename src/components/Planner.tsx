@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Task } from '../lib/types';
-import { dayGroups, isLate } from '../lib/logic';
+import { dayGroups, isLate, lateLabel } from '../lib/logic';
 import { shortDate, todayISO } from '../lib/dates';
 import { Drawer } from './Detail';
 
@@ -51,7 +51,7 @@ export function Planner({ tasks, onSave, onClose }: { tasks: Task[]; onSave: (id
                       <span className="planner-text">
                         <span className="t">{t.title}</span>
                         <span className="s">
-                          {[t.category, when, isLate(t) ? 'en retard' : ''].filter(Boolean).join(' · ')}
+                          {[t.category, when, isLate(t) ? lateLabel(t).toLowerCase() : ''].filter(Boolean).join(' · ')}
                         </span>
                       </span>
                     </label>

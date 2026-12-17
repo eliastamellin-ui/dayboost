@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CalEvent, Priority, Repeat, Status, Task, TaskLink } from '../lib/types';
 import { REPEAT_CHOICES, REPEAT_LABEL, nextOccurrence } from '../lib/repeat';
-import { eventBadge, eventDay, eventWhen, PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSteps, progress, toneOf } from '../lib/logic';
+import { eventBadge, eventDay, eventWhen, PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateByStepOnly, lateSteps, progress, toneOf } from '../lib/logic';
 import { shortDate, todayISO } from '../lib/dates';
 import { newTask, uid } from '../lib/store';
 import { Pill } from './Board';
@@ -208,7 +208,7 @@ export function TaskDetail({
         )}
         <div className="detail-badges">
           <Pill tone={toneOf(t)} label={labelOf(t)} />
-          {isLate(t) && <Pill tone="late" label="En retard" />}
+          {isLate(t) && <Pill tone="late" label={lateByStepOnly(t) ? `${late.length} étape${late.length > 1 ? 's' : ''} en retard` : 'En retard'} />}
           {t.status !== 'fait' && (
             <button
               type="button"

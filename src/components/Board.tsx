@@ -1,7 +1,7 @@
 import { REPEAT_LABEL } from '../lib/repeat';
 import { useEffect, useRef, useState } from 'react';
 import type { CalEvent, Status, Task } from '../lib/types';
-import { eventBadge, eventDay, eventLastDay, eventSpan, eventSub, PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateSince, progress, statusTone, toneOf, type Row, type Tone } from '../lib/logic';
+import { eventBadge, eventDay, eventLastDay, eventSpan, eventSub, PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateLabel, lateSince, progress, statusTone, toneOf, type Row, type Tone } from '../lib/logic';
 import { shortDate, todayISO } from '../lib/dates';
 import { TaskIcon, taskIconId } from './TaskIcon';
 
@@ -278,7 +278,7 @@ export function Board({
                   <StatusCell task={r.task} onStatus={(s) => onStatus(r.task, s)} />
                 </span>
                 <span role="cell" className={`cell col-wide ${isLate(r.task) ? 'cell-late' : ''}`}>
-                  {isLate(r.task) ? `En retard · ${shortDate(lateSince(r.task)).toLowerCase()}` : shortDate(r.task.deadline || r.task.date) || '–'}
+                  {isLate(r.task) ? `${lateLabel(r.task)} · ${shortDate(lateSince(r.task)).toLowerCase()}` : shortDate(r.task.deadline || r.task.date) || '–'}
                 </span>
                 <span role="cell" className={`cell col-wide prio-${r.task.priority || 'none'}`}>
                   {r.task.priority ? PRIORITY_LABEL[r.task.priority] : '–'}
