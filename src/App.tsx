@@ -17,7 +17,7 @@ import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
 import { GMAIL_MODIFY, archiveThread, configuredClientId, fetchMailForSummary, hasScope, signIn, storedToken, type MailItem } from './lib/google';
-import { SEEN_KEY, isNewReply, notifyReplies, replyKey } from './lib/replies';
+import { SEEN_KEY, clearReplyNotifications, isNewReply, notifyReplies, replyKey } from './lib/replies';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: 'jour', label: 'Ma journée', icon: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></> },
@@ -448,6 +448,11 @@ export default function App() {
     // Seulement quand la synchro Gmail rapporte de nouveaux emails.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [g.starred]);
+  // Réponse ouverte ou marquée « Vu » (ici ou sur l'autre appareil) : sa notification disparaît aussi.
+  useEffect(() => {
+    void clearReplyNotifications(starredShown, repliesSeen).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repliesSeen]);
   // Tâche liée à un email étoilé qui passe en Terminé : on propose de retirer l'étoile dans Gmail.
   const [unstarOffer, setUnstarOffer] = useState<{ task: Task; mail: MailItem } | null>(null);
   const prevDone = useRef<Map<string, boolean> | null>(null);
