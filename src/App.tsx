@@ -9,6 +9,7 @@ import { addDays, daysBetween, fromISODate, longDate, shortDate, timeOf, toISODa
 import { Board, Pill } from './components/Board';
 import { QuickAdd } from './components/QuickAdd';
 import { EventDetail, TaskDetail } from './components/Detail';
+import { BoxPill, type Box } from './components/BoxPill';
 import { Planner } from './components/Planner';
 import { WeekReview } from './components/Review';
 import { searchTasks } from './lib/search';
@@ -17,7 +18,7 @@ import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, p
 import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
-import { GMAIL_MODIFY, accountLabel, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
+import { ACCOUNT_NAMES_KEY, GMAIL_MODIFY, gmailLinkProps, accountLabel, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
 import { LINKED_KNOWN, SEEN_KEY, clearReplyNotifications, isNewReply, notifyReplies, replyKey } from './lib/replies';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
@@ -75,7 +76,7 @@ function MailBoard({ mails, verdicts, onArchive }: { mails: MailItem[]; verdicts
           const days = daysBetween(m.date.slice(0, 10), todayISO());
           return (
             <div className="board-row suggest-row mail-row" key={m.threadId}>
-              <a className="cell-title" href={m.link} target="_blank" rel="noreferrer" title="Ouvrir l'email dans Gmail">
+              <a className="cell-title" {...gmailLinkProps(m.link)} title="Ouvrir l'email dans Gmail">
                 <span className="t">{m.subject}</span>
                 <span className="s">
                   {m.from} · {m.kind === 'a_repondre' ? 'reçu' : 'envoyé'} il y a {days} jour{days > 1 ? 's' : ''}
@@ -87,7 +88,7 @@ function MailBoard({ mails, verdicts, onArchive }: { mails: MailItem[]; verdicts
               </span>
               <span className="cell suggest-when">{shortDate(m.date.slice(0, 10))}</span>
               <span className="cell suggest-actions">
-                <a className="btn btn-sm btn-primary" href={m.link} target="_blank" rel="noreferrer">{m.kind === 'a_repondre' ? 'Répondre' : 'Relancer'}</a>
+                <a className="btn btn-sm btn-primary" {...gmailLinkProps(m.link)}>{m.kind === 'a_repondre' ? 'Répondre' : 'Relancer'}</a>
                 <button type="button" className="btn btn-sm" onClick={() => onArchive(m)} title="Archive dans Gmail et retire de la liste">Archiver</button>
               </span>
             </div>
@@ -154,7 +155,10 @@ function StarredBoard({
   onArchive,
   seen,
   onSeen,
+  boxOf,
 }: {
+  /** Boîte d'un email (nom court et couleur), quand plusieurs boîtes sont connectées */
+  boxOf: (account?: string) => Box | null;
   mails: MailItem[];
   tasks: Task[];
   seen: string[];
@@ -205,10 +209,10 @@ function StarredBoard({
           const isNew = fresh(m);
           return (
             <div className={`board-row suggest-row ${isNew ? 'has-reply' : ''}`} key={m.threadId}>
-              <a className="cell-title" href={m.link} target="_blank" rel="noreferrer" title="Ouvrir l'email dans Gmail" onClick={() => isNew && onSeen(m)}>
+              <a className="cell-title" {...gmailLinkProps(m.link)} title="Ouvrir l'email dans Gmail" onClick={() => isNew && onSeen(m)}>
                 <span className="t">{m.subject}</span>
                 <span className="s">
-                  {m.account && <span className="mail-account" title={m.account}>{accountLabel(m.account)}</span>}
+                  <BoxPill box={boxOf(m.account)} />
                   {isNew ? `Réponse de ${m.reply!.from} ${ago(m.reply!.date)} : ${m.reply!.snippet}` : `De ${m.from} · reçu ${ago(m.date)}`}
                 </span>
               </a>
@@ -225,7 +229,7 @@ function StarredBoard({
               <span className="cell suggest-actions">
                 {isNew && (
                   <>
-                    <a className="btn btn-sm btn-primary" href={m.link} target="_blank" rel="noreferrer" onClick={() => onSeen(m)}>Lire la réponse</a>
+                    <a className="btn btn-sm btn-primary" {...gmailLinkProps(m.link)} onClick={() => onSeen(m)}>Lire la réponse</a>
                     <button type="button" className="btn btn-sm" onClick={() => onSeen(m)} title="Retire le badge « Nouvelle réponse »">Vu</button>
                   </>
                 )}
@@ -255,7 +259,7 @@ function StarredBoard({
                     <button type="button" className="btn btn-sm" onClick={() => setLinking(m.threadId)} title="Tu as déjà une tâche pour cet email : relie-les">Lier à une tâche</button>
                   </>
                 )}
-                {!isNew && <a className="btn btn-sm" href={m.link} target="_blank" rel="noreferrer">Ouvrir</a>}
+                {!isNew && <a className="btn btn-sm" {...gmailLinkProps(m.link)}>Ouvrir</a>}
                 <button type="button" className="btn btn-sm" onClick={() => onUnstar(m)} title="Retire l'étoile dans Gmail : l'email reste dans ta boîte">Retirer l'étoile</button>
                 <button type="button" className="btn btn-sm" onClick={() => onArchive(m)} title="Retire l'étoile et archive l'email dans Gmail">Archiver</button>
               </span>
@@ -426,6 +430,12 @@ export default function App() {
     }
   };
   const [accountMsg, setAccountMsg] = useState<string | null>(null);
+  // Nom court de chaque boîte (« Karma », « Ouiliving », « Elias »), affiché en pastille dès qu'il y a plusieurs boîtes.
+  const [accountNames, setAccountNames] = useLocalState<AccountNames>(ACCOUNT_NAMES_KEY, {});
+  const boxOf = (account?: string): Box | null =>
+    g.accounts.length
+      ? { name: accountLabel(account, accountNames), email: account ?? mainEmail(), tone: account ? Math.max(0, g.accounts.indexOf(account)) + 1 : 0 }
+      : null;
   const [aiInput, setAiInput] = useState('');
   const [aiSaved, setAiSaved] = useState(() => !!aiKey());
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
@@ -499,7 +509,11 @@ export default function App() {
         setRepliesSeen((s) => [...s.slice(-500), ...keys.filter((k) => !s.includes(k))]);
       }
     }
-    void notifyReplies(followed, seen, (m) => taskForThread(tasks, m.threadId)?.title || m.subject).catch(() => {});
+    void notifyReplies(followed, seen, (m) => {
+      const title = taskForThread(tasks, m.threadId)?.title || m.subject;
+      const box = boxOf(m.account);
+      return box ? `${box.name} · ${title}` : title;
+    }).catch(() => {});
     // Seulement quand la synchro Gmail rapporte de nouveaux emails.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [g.starred, g.linked]);
@@ -757,7 +771,7 @@ export default function App() {
   }, [selected.size, openTaskId, openEvent]);
   // Une tâche supprimée ailleurs (fiche détail) sort de la sélection.
   const selectedCount = tasks.filter((t) => selected.has(t.id)).length;
-  const boardProps = { onOpenTask: (t: Task) => setOpenTaskId(t.id), onOpenEvent: setOpenEvent, onStatus: setStatus, selected, onSelect, onFocus: toggleFocus, replyTaskIds };
+  const boardProps = { onOpenTask: (t: Task) => setOpenTaskId(t.id), onOpenEvent: setOpenEvent, onStatus: setStatus, selected, onSelect, onFocus: toggleFocus, replyTaskIds, taskBox: (t: Task) => (taskThreadId(t) ? boxOf(t.mail?.account) : null) };
 
   const header = (title: string, sub: string, extra?: React.ReactNode, logo = false) => (
     <header className="page-head">
@@ -838,10 +852,10 @@ export default function App() {
         )}
         {g.connected && storedToken() && g.expiredAccounts.length > 0 && !g.syncing && (
           <p className="banner">
-            L'accès à {g.expiredAccounts.length > 1 ? 'tes autres boîtes a' : `ta boîte ${accountLabel(g.expiredAccounts[0])} a`} expiré.{' '}
+            L'accès à {g.expiredAccounts.length > 1 ? 'tes autres boîtes a' : `ta boîte ${accountLabel(g.expiredAccounts[0], accountNames)} a`} expiré.{' '}
             {g.expiredAccounts.map((a) => (
               <button key={a} type="button" className="link-btn" onClick={() => void g.renewAccount(a).catch(() => {})}>
-                Reconnecter{g.expiredAccounts.length > 1 ? ` ${accountLabel(a)}` : ''}
+                Reconnecter{g.expiredAccounts.length > 1 ? ` ${accountLabel(a, accountNames)}` : ''}
               </button>
             ))}
           </p>
@@ -878,6 +892,7 @@ export default function App() {
             onArchive={(m) => void archiveMail(m, ['STARRED', 'INBOX'])}
             seen={repliesSeen}
             onSeen={markReplySeen}
+            boxOf={boxOf}
           />}
         {g.connected && <SuggestionBoard items={suggestions} onTask={suggestionToTask} onDone={markHandled} />}
         {mailError && <p className="banner banner-error" role="alert">{mailError}</p>}
@@ -1032,23 +1047,49 @@ export default function App() {
                 tâche, et te prévient quand une réponse arrive. Seule la lecture des emails est demandée ; l'agenda et les tâches restent ceux du compte principal.
               </p>
               {g.accounts.length > 0 && (
-                <ul className="account-list">
-                  {g.accounts.map((a) => {
-                    const expired = g.expiredAccounts.includes(a);
-                    return (
-                      <li key={a}>
-                        <span className="account-email">{a}</span>
-                        <span className={`chip ${expired ? '' : 'ok'}`}>{expired ? 'Accès expiré' : 'Connectée'}</span>
-                        {expired && (
-                          <button type="button" className="btn btn-sm" onClick={() => void g.renewAccount(a).catch((e) => setAccountMsg((e as Error).message))}>
-                            Reconnecter
-                          </button>
-                        )}
-                        <button type="button" className="btn btn-sm btn-ghost-danger" onClick={() => g.removeAccount(a)}>Retirer</button>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <>
+                  <p className="muted small">Le nom court s'affiche sur chaque email et chaque tâche liée, pour savoir de quelle boîte ils viennent.</p>
+                  <ul className="account-list">
+                    {[undefined, ...g.accounts].map((a) => {
+                      const email = a ?? mainEmail();
+                      const expired = !!a && g.expiredAccounts.includes(a);
+                      const box = boxOf(a)!;
+                      return (
+                        <li key={email || 'principal'}>
+                          <span className="account-email">
+                            <BoxPill box={box} />
+                            {email || 'Compte principal'}
+                            {!a && <span className="muted small"> · principal</span>}
+                          </span>
+                          <input
+                            className="account-name"
+                            value={accountNames[email] ?? ''}
+                            placeholder={email ? defaultAccountName(email) : 'Nom court'}
+                            aria-label={`Nom court de ${email || 'ton compte principal'}`}
+                            maxLength={20}
+                            disabled={!email}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setAccountNames((n) => {
+                                const next = { ...n };
+                                if (v.trim()) next[email] = v;
+                                else delete next[email];
+                                return next;
+                              });
+                            }}
+                          />
+                          {a && <span className={`chip ${expired ? '' : 'ok'}`}>{expired ? 'Accès expiré' : 'Connectée'}</span>}
+                          {a && expired && (
+                            <button type="button" className="btn btn-sm" onClick={() => void g.renewAccount(a).catch((e) => setAccountMsg((e as Error).message))}>
+                              Reconnecter
+                            </button>
+                          )}
+                          {a && <button type="button" className="btn btn-sm btn-ghost-danger" onClick={() => g.removeAccount(a)}>Retirer</button>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
               )}
               <button
                 type="button"
@@ -1403,6 +1444,7 @@ export default function App() {
           onClose={() => setOpenTaskId(null)}
           reply={newReplies.get(taskThreadId(openTask) || '')}
           onReplySeen={markReplySeen}
+          box={openTask.mail || taskThreadId(openTask) ? boxOf(openTask.mail?.account) : null}
         />
       )}
       {openEvent && <EventDetail event={openEvent} onClose={() => setOpenEvent(null)} onCreateTask={(t) => { upsert(t); setOpenTaskId(t.id); }} />}

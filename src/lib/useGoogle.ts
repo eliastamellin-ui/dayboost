@@ -228,7 +228,20 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     if (!connected) return;
     if (storedToken()) void sync();
     const id = window.setInterval(() => storedToken() && void sync(), 15 * 60 * 1000);
-    return () => window.clearInterval(id);
+    // Retour sur l'app (téléphone déverrouillé, onglet rouvert) : on resynchronise si la dernière synchro date
+    // de plus d'une minute, pour qu'un email étoilé entre-temps apparaisse sans attendre les 15 min.
+    const onBack = () => {
+      if (document.visibilityState !== 'visible' || !storedToken()) return;
+      const last = Date.parse(localStorage.getItem('dayboost.lastSync')?.replace(/"/g, '') || '') || 0;
+      if (Date.now() - last > 60_000) void sync();
+    };
+    document.addEventListener('visibilitychange', onBack);
+    window.addEventListener('focus', onBack);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onBack);
+      window.removeEventListener('focus', onBack);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
