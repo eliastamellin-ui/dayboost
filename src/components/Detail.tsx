@@ -9,7 +9,7 @@ import { IconGlyph, taskIconId } from './TaskIcon';
 import { ICON_LABEL, ICON_PATHS, type IconId } from '../lib/icons';
 import { gmailIdOf, linksFromText, mailLinkOf, pickLinks } from '../lib/links';
 import { BoxPill, type Box } from './BoxPill';
-import { GMAIL_APP_LINK, isAndroid, accountToken, fetchMailAnyAccount, fetchThreadLinks, type MailItem } from '../lib/google';
+import { accountToken, fetchMailAnyAccount, fetchThreadLinks, type MailItem } from '../lib/google';
 import { aiKey, summarizeMail } from '../lib/ai';
 
 const ExtIcon = () => (
@@ -385,11 +385,6 @@ export function TaskDetail({
               {mailLink && (
                 <a className={`btn ${myLinks.length + actionLinks.length === 0 ? 'btn-primary' : ''}`} href={mailLink} target="_blank" rel="noreferrer">
                   Ouvrir l'email{t.mail?.from ? ` de ${t.mail.from}` : ''} <ExtIcon />
-                </a>
-              )}
-              {mailLink && isAndroid() && (
-                <a className="btn" href={GMAIL_APP_LINK} title="Ouvre l'app Gmail (sur ta boîte de réception)">
-                  App Gmail
                 </a>
               )}
             </div>
