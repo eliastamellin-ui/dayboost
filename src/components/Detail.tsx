@@ -9,7 +9,7 @@ import { IconGlyph, taskIconId } from './TaskIcon';
 import { ICON_LABEL, ICON_PATHS, type IconId } from '../lib/icons';
 import { gmailIdOf, linksFromText, mailLinkOf, pickLinks } from '../lib/links';
 import { BoxPill, type Box } from './BoxPill';
-import { accountToken, fetchMailAnyAccount, fetchThreadLinks, type MailItem } from '../lib/google';
+import { accountToken, gmailLinkProps, fetchMailAnyAccount, fetchThreadLinks, type MailItem } from '../lib/google';
 import { aiKey, summarizeMail } from '../lib/ai';
 
 const ExtIcon = () => (
@@ -383,7 +383,7 @@ export function TaskDetail({
                 </a>
               ))}
               {mailLink && (
-                <a className={`btn ${myLinks.length + actionLinks.length === 0 ? 'btn-primary' : ''}`} href={mailLink} target="_blank" rel="noreferrer">
+                <a className={`btn ${myLinks.length + actionLinks.length === 0 ? 'btn-primary' : ''}`} {...gmailLinkProps(mailLink)}>
                   Ouvrir l'email{t.mail?.from ? ` de ${t.mail.from}` : ''} <ExtIcon />
                 </a>
               )}

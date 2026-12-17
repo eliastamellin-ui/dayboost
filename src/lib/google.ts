@@ -221,6 +221,26 @@ export async function tokenFor(account: string | undefined, scopes: string[] = [
 export const threadLink = (threadId: string, account?: string) =>
   account ? `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(account)}#all/${threadId}` : `https://mail.google.com/mail/u/0/#all/${threadId}`;
 
+/**
+ * Lien « Ouvrir » d'un email : sur Android, il lance l'app Gmail plutôt que le navigateur.
+ * L'app reçoit l'adresse de la boîte (authuser) et l'id de la conversation, mais n'ouvre en général que la boîte
+ * de réception : Google ne permet pas d'ouvrir un email précis depuis un lien. Sans l'app, le navigateur ouvre l'email.
+ */
+export function gmailHref(link: string): string {
+  if (!/Android/i.test(navigator.userAgent) || !/^https:\/\/mail\.google\.com\//.test(link)) return link;
+  const url = new URL(link);
+  const id = url.hash.replace(/^#/, '').split('/').pop() || '';
+  if (/^[0-9a-f]{12,20}$/.test(id) && !url.searchParams.has('th')) url.searchParams.set('th', id);
+  url.hash = '';
+  return `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=https;package=com.google.android.gm;S.browser_fallback_url=${encodeURIComponent(link)};end`;
+}
+
+/** Attributs d'un lien vers un email : nouvel onglet sur ordinateur, app Gmail sur Android (sans onglet vide). */
+export function gmailLinkProps(link: string): { href: string; target?: string; rel?: string } {
+  const href = gmailHref(link);
+  return href.startsWith('intent:') ? { href } : { href, target: '_blank', rel: 'noreferrer' };
+}
+
 /** Noms courts choisis pour chaque boîte (« Karma », « Ouiliving », « Elias »), par adresse */
 export const ACCOUNT_NAMES_KEY = 'dayboost.google.accountNames';
 export type AccountNames = Record<string, string>;

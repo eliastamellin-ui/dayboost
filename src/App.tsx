@@ -18,7 +18,7 @@ import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, p
 import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
-import { ACCOUNT_NAMES_KEY, GMAIL_MODIFY, accountLabel, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
+import { ACCOUNT_NAMES_KEY, GMAIL_MODIFY, gmailLinkProps, accountLabel, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
 import { LINKED_KNOWN, SEEN_KEY, clearReplyNotifications, isNewReply, notifyReplies, replyKey } from './lib/replies';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
@@ -76,7 +76,7 @@ function MailBoard({ mails, verdicts, onArchive }: { mails: MailItem[]; verdicts
           const days = daysBetween(m.date.slice(0, 10), todayISO());
           return (
             <div className="board-row suggest-row mail-row" key={m.threadId}>
-              <a className="cell-title" href={m.link} target="_blank" rel="noreferrer" title="Ouvrir l'email dans Gmail">
+              <a className="cell-title" {...gmailLinkProps(m.link)} title="Ouvrir l'email dans Gmail">
                 <span className="t">{m.subject}</span>
                 <span className="s">
                   {m.from} · {m.kind === 'a_repondre' ? 'reçu' : 'envoyé'} il y a {days} jour{days > 1 ? 's' : ''}
@@ -88,7 +88,7 @@ function MailBoard({ mails, verdicts, onArchive }: { mails: MailItem[]; verdicts
               </span>
               <span className="cell suggest-when">{shortDate(m.date.slice(0, 10))}</span>
               <span className="cell suggest-actions">
-                <a className="btn btn-sm btn-primary" href={m.link} target="_blank" rel="noreferrer">{m.kind === 'a_repondre' ? 'Répondre' : 'Relancer'}</a>
+                <a className="btn btn-sm btn-primary" {...gmailLinkProps(m.link)}>{m.kind === 'a_repondre' ? 'Répondre' : 'Relancer'}</a>
                 <button type="button" className="btn btn-sm" onClick={() => onArchive(m)} title="Archive dans Gmail et retire de la liste">Archiver</button>
               </span>
             </div>
@@ -209,7 +209,7 @@ function StarredBoard({
           const isNew = fresh(m);
           return (
             <div className={`board-row suggest-row ${isNew ? 'has-reply' : ''}`} key={m.threadId}>
-              <a className="cell-title" href={m.link} target="_blank" rel="noreferrer" title="Ouvrir l'email dans Gmail" onClick={() => isNew && onSeen(m)}>
+              <a className="cell-title" {...gmailLinkProps(m.link)} title="Ouvrir l'email dans Gmail" onClick={() => isNew && onSeen(m)}>
                 <span className="t">{m.subject}</span>
                 <span className="s">
                   <BoxPill box={boxOf(m.account)} />
@@ -229,7 +229,7 @@ function StarredBoard({
               <span className="cell suggest-actions">
                 {isNew && (
                   <>
-                    <a className="btn btn-sm btn-primary" href={m.link} target="_blank" rel="noreferrer" onClick={() => onSeen(m)}>Lire la réponse</a>
+                    <a className="btn btn-sm btn-primary" {...gmailLinkProps(m.link)} onClick={() => onSeen(m)}>Lire la réponse</a>
                     <button type="button" className="btn btn-sm" onClick={() => onSeen(m)} title="Retire le badge « Nouvelle réponse »">Vu</button>
                   </>
                 )}
@@ -259,7 +259,7 @@ function StarredBoard({
                     <button type="button" className="btn btn-sm" onClick={() => setLinking(m.threadId)} title="Tu as déjà une tâche pour cet email : relie-les">Lier à une tâche</button>
                   </>
                 )}
-                {!isNew && <a className="btn btn-sm" href={m.link} target="_blank" rel="noreferrer">Ouvrir</a>}
+                {!isNew && <a className="btn btn-sm" {...gmailLinkProps(m.link)}>Ouvrir</a>}
                 <button type="button" className="btn btn-sm" onClick={() => onUnstar(m)} title="Retire l'étoile dans Gmail : l'email reste dans ta boîte">Retirer l'étoile</button>
                 <button type="button" className="btn btn-sm" onClick={() => onArchive(m)} title="Retire l'étoile et archive l'email dans Gmail">Archiver</button>
               </span>
