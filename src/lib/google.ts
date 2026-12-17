@@ -223,16 +223,13 @@ export const threadLink = (threadId: string, account?: string) =>
 
 /**
  * Lien « Ouvrir » d'un email : sur Android, il lance l'app Gmail plutôt que le navigateur.
- * L'app reçoit l'adresse de la boîte (authuser) et l'id de la conversation, mais n'ouvre en général que la boîte
- * de réception : Google ne permet pas d'ouvrir un email précis depuis un lien. Sans l'app, le navigateur ouvre l'email.
+ * On demande à Android d'ouvrir l'app elle-même (comme son icône) : un lien mail.google.com, même adressé à l'app,
+ * n'est pas reconnu par Gmail et finissait dans le navigateur. Google ne permet pas d'ouvrir un email précis
+ * dans l'app : elle s'ouvre sur sa boîte de réception. Sans l'app, le navigateur ouvre l'email.
  */
 export function gmailHref(link: string): string {
   if (!/Android/i.test(navigator.userAgent) || !/^https:\/\/mail\.google\.com\//.test(link)) return link;
-  const url = new URL(link);
-  const id = url.hash.replace(/^#/, '').split('/').pop() || '';
-  if (/^[0-9a-f]{12,20}$/.test(id) && !url.searchParams.has('th')) url.searchParams.set('th', id);
-  url.hash = '';
-  return `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=https;package=com.google.android.gm;S.browser_fallback_url=${encodeURIComponent(link)};end`;
+  return `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.google.android.gm;S.browser_fallback_url=${encodeURIComponent(link)};end`;
 }
 
 /** Attributs d'un lien vers un email : nouvel onglet sur ordinateur, app Gmail sur Android (sans onglet vide). */

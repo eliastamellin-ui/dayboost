@@ -11,3 +11,14 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 );
+
+// Nouvelle version mise en ligne : le nouveau service worker prend la main, on recharge une fois pour l'afficher
+// (sinon l'app installée garde l'ancienne version tant qu'elle n'est pas fermée complètement).
+if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloaded) return;
+    reloaded = true;
+    window.location.reload();
+  });
+}
