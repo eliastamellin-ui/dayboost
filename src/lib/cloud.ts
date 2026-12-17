@@ -14,7 +14,7 @@ export const TASKS_KEY = 'dayboost.tasks.v1';
 export const DELETED_TASKS = 'dayboost.deletedTasks';
 
 /** Listes partagées entre appareils (on fait l'union) */
-const SETS = ['dayboost.deletedSources', 'dayboost.mails.hidden', 'dayboost.suggestions.handled'];
+const SETS = ['dayboost.deletedSources', 'dayboost.mails.hidden', 'dayboost.suggestions.handled', 'dayboost.mails.repliesSeen'];
 /** Réglages simples partagés */
 const VALUES = ['dayboost.aiKey'];
 

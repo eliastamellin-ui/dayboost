@@ -8,7 +8,7 @@ import { Pill } from './Board';
 import { IconGlyph, taskIconId } from './TaskIcon';
 import { ICON_LABEL, ICON_PATHS, type IconId } from '../lib/icons';
 import { gmailIdOf, linksFromText, mailLinkOf, pickLinks } from '../lib/links';
-import { fetchMailForSummary, fetchThreadLinks, signIn, storedToken } from '../lib/google';
+import { fetchMailForSummary, fetchThreadLinks, signIn, storedToken, type MailItem } from '../lib/google';
 import { aiKey, summarizeMail } from '../lib/ai';
 
 const ExtIcon = () => (
@@ -43,12 +43,17 @@ export function TaskDetail({
   onSave,
   onDelete,
   onClose,
+  reply,
+  onReplySeen,
 }: {
   task: Task;
   categories: string[];
   onSave: (t: Task) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
+  /** Email à suivre lié, quand une nouvelle réponse y est arrivée */
+  reply?: MailItem;
+  onReplySeen?: (m: MailItem) => void;
 }) {
   const [t, setT] = useState(task);
   const [newStep, setNewStep] = useState('');
@@ -127,9 +132,11 @@ export function TaskDetail({
     }
   };
   useEffect(() => {
-    if (mailRef && !t.mailSummary && storedToken() && aiKey()) void summarize();
+    // Pas encore de résumé, ou une réponse est arrivée depuis le dernier : Gemini le refait.
+    const stale = !!reply?.reply && !!t.mailSummary && t.mailSummary.at < reply.reply.date;
+    if (mailRef && (!t.mailSummary || stale) && storedToken() && aiKey()) void summarize();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task.id]);
+  }, [task.id, reply?.reply?.id]);
   const linkMail = (raw: string) => {
     const link = raw.trim();
     const ref = gmailIdOf(link);
@@ -270,6 +277,23 @@ export function TaskDetail({
 
         <section className="detail-section mail-sum">
           <h3>Email lié</h3>
+          {reply?.reply && (
+            <div className="reply-banner" role="status">
+              <span className="reply-badge">Nouvelle réponse</span>
+              <p>
+                <strong>{reply.reply.from}</strong>
+                {' · '}
+                {new Date(reply.reply.date).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+              </p>
+              <p className="muted small">« {reply.reply.snippet} »</p>
+              <div className="reply-actions">
+                <a className="btn btn-sm btn-primary" href={reply.link} target="_blank" rel="noreferrer" onClick={() => onReplySeen?.(reply)}>
+                  Lire la réponse
+                </a>
+                <button type="button" className="btn btn-sm" onClick={() => onReplySeen?.(reply)}>Vu</button>
+              </div>
+            </div>
+          )}
           {!mailRef ? (
             <form
               className="mail-link-form"

@@ -127,6 +127,7 @@ export function Board({
   onSelect,
   onFocus,
   onDayDone,
+  replyTaskIds,
 }: {
   title: string;
   color: string;
@@ -141,6 +142,8 @@ export function Board({
   onFocus: (t: Task) => void;
   /** Seulement pour « Mon planning du jour » : colonne « Fait pour aujourd'hui » */
   onDayDone?: (t: Task) => void;
+  /** Tâches dont l'email lié a reçu une nouvelle réponse */
+  replyTaskIds?: Set<string>;
 }) {
   const dayCol = !!onDayDone;
   const today = todayISO();
@@ -249,7 +252,10 @@ export function Board({
                   <TaskIcon id={taskIconId(r.task)} checked={selected.has(r.task.id)} />
                   <span className="txt">
                     <span className={`t ${r.task.status === 'fait' ? 'done' : ''} ${dayCol && r.task.dayDone === today ? 'day-done' : ''}`}>{r.task.title}</span>
-                    <span className="s">{taskSub(r.task)}</span>
+                    <span className="s">
+                      {replyTaskIds?.has(r.task.id) && <span className="reply-badge">Nouvelle réponse</span>}
+                      {taskSub(r.task)}
+                    </span>
                   </span>
                 </button>
                 {dayCol && (

@@ -17,6 +17,7 @@ import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
 import { GMAIL_MODIFY, archiveThread, configuredClientId, fetchMailForSummary, hasScope, signIn, storedToken, type MailItem } from './lib/google';
+import { SEEN_KEY, isNewReply, notifyReplies, replyKey } from './lib/replies';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: 'jour', label: 'Ma journée', icon: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></> },
@@ -141,9 +142,13 @@ function StarredBoard({
   onOpen,
   onUnstar,
   onArchive,
+  seen,
+  onSeen,
 }: {
   mails: MailItem[];
   tasks: Task[];
+  seen: string[];
+  onSeen: (m: MailItem) => void;
   onTask: (m: MailItem) => void;
   onLink: (m: MailItem, t: Task) => void;
   onOpen: (t: Task) => void;
@@ -162,33 +167,57 @@ function StarredBoard({
       .sort((a, b) => b.s - a.s || a.t.title.localeCompare(b.t.title))
       .map((x) => x.t);
   };
-  // Les emails qui ont déjà une tâche passent dans une ligne repliée « Déjà en tâche ».
+  // Les emails qui ont déjà une tâche passent dans une ligne repliée « Déjà en tâche »,
+  // sauf quand une nouvelle réponse est arrivée : ils remontent en haut de la liste.
   const [showLinked, setShowLinked] = useState(false);
-  const todo = mails.filter((m) => !taskForThread(tasks, m.threadId));
-  const linked = mails.filter((m) => !!taskForThread(tasks, m.threadId));
+  const fresh = (m: MailItem) => isNewReply(m, seen);
+  const withReply = mails.filter(fresh).sort((a, b) => b.reply!.date.localeCompare(a.reply!.date));
+  const todo = mails.filter((m) => !fresh(m) && !taskForThread(tasks, m.threadId));
+  const linked = mails.filter((m) => !fresh(m) && !!taskForThread(tasks, m.threadId));
+  const ago = (iso: string) => {
+    const d = daysBetween(iso.slice(0, 10), todayISO());
+    return d === 0 ? "aujourd'hui" : d === 1 ? 'hier' : `il y a ${d} jours`;
+  };
   return (
     <section className="board" style={{ ['--group' as string]: 'var(--c-progress)' }}>
       <h2 className="board-title">
         <span className="board-title-static">Emails à suivre</span>
-        <span className="board-count">{todo.length} email{todo.length > 1 ? 's' : ''} sans tâche</span>
+        <span className="board-count">
+          {todo.length} email{todo.length > 1 ? 's' : ''} sans tâche
+          {withReply.length > 0 && ` · ${withReply.length} nouvelle${withReply.length > 1 ? 's' : ''} réponse${withReply.length > 1 ? 's' : ''}`}
+        </span>
       </h2>
       <div className="board-table">
         {mails.length === 0 && <p className="board-empty">Mets une étoile sur un email dans Gmail pour le retrouver ici.</p>}
-        {mails.length > 0 && todo.length === 0 && <p className="board-empty">Tous tes emails étoilés ont déjà une tâche.</p>}
-        {[...todo, ...(showLinked ? linked : [])].map((m) => {
+        {mails.length > 0 && todo.length === 0 && withReply.length === 0 && <p className="board-empty">Tous tes emails étoilés ont déjà une tâche.</p>}
+        {[...withReply, ...todo, ...(showLinked ? linked : [])].map((m) => {
           const task = taskForThread(tasks, m.threadId);
-          const days = daysBetween(m.date.slice(0, 10), todayISO());
+          const isNew = fresh(m);
           return (
-            <div className="board-row suggest-row" key={m.threadId}>
-              <a className="cell-title" href={m.link} target="_blank" rel="noreferrer" title="Ouvrir l'email dans Gmail">
+            <div className={`board-row suggest-row ${isNew ? 'has-reply' : ''}`} key={m.threadId}>
+              <a className="cell-title" href={m.link} target="_blank" rel="noreferrer" title="Ouvrir l'email dans Gmail" onClick={() => isNew && onSeen(m)}>
                 <span className="t">{m.subject}</span>
-                <span className="s">De {m.from} · {days === 0 ? "reçu aujourd'hui" : `reçu il y a ${days} jour${days > 1 ? 's' : ''}`}</span>
+                <span className="s">
+                  {isNew ? `Réponse de ${m.reply!.from} ${ago(m.reply!.date)} : ${m.reply!.snippet}` : `De ${m.from} · reçu ${ago(m.date)}`}
+                </span>
               </a>
               <span className="cell-pill">
-                {task ? <Pill tone={task.status === 'fait' ? 'done' : 'progress'} label={task.status === 'fait' ? 'Tâche faite' : 'En tâche'} /> : <Pill tone="wait" label="À suivre" />}
+                {isNew ? (
+                  <Pill tone="mail" label="Nouvelle réponse" />
+                ) : task ? (
+                  <Pill tone={task.status === 'fait' ? 'done' : 'progress'} label={task.status === 'fait' ? 'Tâche faite' : 'En tâche'} />
+                ) : (
+                  <Pill tone="wait" label="À suivre" />
+                )}
               </span>
-              <span className="cell suggest-when">{shortDate(m.date.slice(0, 10))}</span>
+              <span className="cell suggest-when">{shortDate((isNew ? m.reply!.date : m.date).slice(0, 10))}</span>
               <span className="cell suggest-actions">
+                {isNew && (
+                  <>
+                    <a className="btn btn-sm btn-primary" href={m.link} target="_blank" rel="noreferrer" onClick={() => onSeen(m)}>Lire la réponse</a>
+                    <button type="button" className="btn btn-sm" onClick={() => onSeen(m)} title="Retire le badge « Nouvelle réponse »">Vu</button>
+                  </>
+                )}
                 {task ? (
                   <button type="button" className="btn btn-sm" onClick={() => onOpen(task)}>Voir la tâche</button>
                 ) : linking === m.threadId ? (
@@ -211,11 +240,11 @@ function StarredBoard({
                   </select>
                 ) : (
                   <>
-                    <button type="button" className="btn btn-sm btn-primary" onClick={() => onTask(m)}>En faire une tâche</button>
+                    <button type="button" className={`btn btn-sm ${isNew ? '' : 'btn-primary'}`} onClick={() => onTask(m)}>En faire une tâche</button>
                     <button type="button" className="btn btn-sm" onClick={() => setLinking(m.threadId)} title="Tu as déjà une tâche pour cet email : relie-les">Lier à une tâche</button>
                   </>
                 )}
-                <a className="btn btn-sm" href={m.link} target="_blank" rel="noreferrer">Ouvrir</a>
+                {!isNew && <a className="btn btn-sm" href={m.link} target="_blank" rel="noreferrer">Ouvrir</a>}
                 <button type="button" className="btn btn-sm" onClick={() => onUnstar(m)} title="Retire l'étoile dans Gmail : l'email reste dans ta boîte">Retirer l'étoile</button>
                 <button type="button" className="btn btn-sm" onClick={() => onArchive(m)} title="Retire l'étoile et archive l'email dans Gmail">Archiver</button>
               </span>
@@ -406,6 +435,19 @@ export default function App() {
     const limit = toISODate(addDays(new Date(), -365));
     return g.starred.filter((m) => m.date.slice(0, 10) >= limit && !hiddenMails.includes(`${m.threadId}:${m.id}`));
   }, [g.starred, hiddenMails]);
+  // Réponses arrivées sur les emails à suivre : badge « Nouvelle réponse » jusqu'à ce que tu l'ouvres, et notification.
+  const [repliesSeen, setRepliesSeen] = useLocalState<string[]>(SEEN_KEY, []);
+  const markReplySeen = (m: MailItem) => m.reply && setRepliesSeen((s) => (s.includes(replyKey(m)) ? s : [...s.slice(-500), replyKey(m)]));
+  const newReplies = useMemo(() => new Map(starredShown.filter((m) => isNewReply(m, repliesSeen)).map((m) => [m.threadId, m])), [starredShown, repliesSeen]);
+  const replyTaskIds = useMemo(
+    () => new Set(tasks.filter((t) => t.status !== 'fait' && newReplies.has(taskThreadId(t) || '')).map((t) => t.id)),
+    [tasks, newReplies],
+  );
+  useEffect(() => {
+    void notifyReplies(starredShown, repliesSeen, (m) => taskForThread(tasks, m.threadId)?.title || m.subject).catch(() => {});
+    // Seulement quand la synchro Gmail rapporte de nouveaux emails.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [g.starred]);
   // Tâche liée à un email étoilé qui passe en Terminé : on propose de retirer l'étoile dans Gmail.
   const [unstarOffer, setUnstarOffer] = useState<{ task: Task; mail: MailItem } | null>(null);
   const prevDone = useRef<Map<string, boolean> | null>(null);
@@ -447,7 +489,7 @@ export default function App() {
     };
     const id = window.setTimeout(go, 3000);
     return () => window.clearTimeout(id);
-  }, [cloudOn, tasks, handled, hiddenMails]);
+  }, [cloudOn, tasks, handled, hiddenMails, repliesSeen]);
   // Récupère les changements de l'autre appareil : toutes les 30 s tant que l'app est à l'écran, et dès qu'on y revient.
   useEffect(() => {
     if (!cloudOn) return;
@@ -648,7 +690,7 @@ export default function App() {
   }, [selected.size, openTaskId, openEvent]);
   // Une tâche supprimée ailleurs (fiche détail) sort de la sélection.
   const selectedCount = tasks.filter((t) => selected.has(t.id)).length;
-  const boardProps = { onOpenTask: (t: Task) => setOpenTaskId(t.id), onOpenEvent: setOpenEvent, onStatus: setStatus, selected, onSelect, onFocus: toggleFocus };
+  const boardProps = { onOpenTask: (t: Task) => setOpenTaskId(t.id), onOpenEvent: setOpenEvent, onStatus: setStatus, selected, onSelect, onFocus: toggleFocus, replyTaskIds };
 
   const header = (title: string, sub: string, extra?: React.ReactNode, logo = false) => (
     <header className="page-head">
@@ -751,6 +793,8 @@ export default function App() {
             onOpen={(t) => setOpenTaskId(t.id)}
             onUnstar={(m) => void archiveMail(m, ['STARRED'])}
             onArchive={(m) => void archiveMail(m, ['STARRED', 'INBOX'])}
+            seen={repliesSeen}
+            onSeen={markReplySeen}
           />}
         {g.connected && <SuggestionBoard items={suggestions} onTask={suggestionToTask} onDone={markHandled} />}
         {mailError && <p className="banner banner-error" role="alert">{mailError}</p>}
@@ -1002,6 +1046,13 @@ export default function App() {
                           </span>
                         </span>
                       </label>
+                      <label className="switch-row">
+                        <input type="checkbox" checked={prefs.replies} onChange={(e) => updatePrefs({ replies: e.target.checked })} />
+                        <span>
+                          <strong>Réponses aux emails à suivre</strong>
+                          <span className="muted small">Quand quelqu'un répond à un email étoilé, même s'il est déjà en tâche. Vu à la synchro Gmail, quand DayBoost est ouvert.</span>
+                        </span>
+                      </label>
                     </div>
                   )}
                 </>
@@ -1181,7 +1232,17 @@ export default function App() {
       )}
       {review && <WeekReview tasks={tasks} onOpen={(t) => setOpenTaskId(t.id)} onClose={() => setReview(false)} />}
       {planning && <Planner tasks={tasks} onSave={savePlanning} onClose={() => setPlanning(false)} />}
-      {openTask && <TaskDetail task={openTask} categories={categories} onSave={upsert} onDelete={remove} onClose={() => setOpenTaskId(null)} />}
+      {openTask && (
+        <TaskDetail
+          task={openTask}
+          categories={categories}
+          onSave={upsert}
+          onDelete={remove}
+          onClose={() => setOpenTaskId(null)}
+          reply={newReplies.get(taskThreadId(openTask) || '')}
+          onReplySeen={markReplySeen}
+        />
+      )}
       {openEvent && <EventDetail event={openEvent} onClose={() => setOpenEvent(null)} onCreateTask={(t) => { upsert(t); setOpenTaskId(t.id); }} />}
     </div>
   );
