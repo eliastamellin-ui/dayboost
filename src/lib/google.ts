@@ -221,6 +221,15 @@ export async function tokenFor(account: string | undefined, scopes: string[] = [
 export const threadLink = (threadId: string, account?: string) =>
   account ? `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(account)}#all/${threadId}` : `https://mail.google.com/mail/u/0/#all/${threadId}`;
 
+/** Téléphone Android : l'app Gmail y est en général installée. */
+export const isAndroid = () => /Android/i.test(navigator.userAgent);
+/**
+ * Ouvre l'app Gmail sur Android (sur sa boîte de réception : l'app ne sait pas ouvrir un email précis depuis un lien).
+ * Si l'app n'est pas là, Chrome ouvre Gmail sur le web.
+ */
+export const GMAIL_APP_LINK =
+  'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.google.android.gm;S.browser_fallback_url=https%3A%2F%2Fmail.google.com%2F;end';
+
 /** Noms courts choisis pour chaque boîte (« Karma », « Ouiliving », « Elias »), par adresse */
 export const ACCOUNT_NAMES_KEY = 'dayboost.google.accountNames';
 export type AccountNames = Record<string, string>;

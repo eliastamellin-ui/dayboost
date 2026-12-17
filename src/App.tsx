@@ -18,7 +18,7 @@ import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, p
 import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
-import { ACCOUNT_NAMES_KEY, GMAIL_MODIFY, accountLabel, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
+import { ACCOUNT_NAMES_KEY, GMAIL_APP_LINK, GMAIL_MODIFY, isAndroid, accountLabel, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
 import { LINKED_KNOWN, SEEN_KEY, clearReplyNotifications, isNewReply, notifyReplies, replyKey } from './lib/replies';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
@@ -260,6 +260,7 @@ function StarredBoard({
                   </>
                 )}
                 {!isNew && <a className="btn btn-sm" href={m.link} target="_blank" rel="noreferrer">Ouvrir</a>}
+                {isAndroid() && <a className="btn btn-sm" href={GMAIL_APP_LINK} title="Ouvre l'app Gmail (sur ta boîte de réception)">App Gmail</a>}
                 <button type="button" className="btn btn-sm" onClick={() => onUnstar(m)} title="Retire l'étoile dans Gmail : l'email reste dans ta boîte">Retirer l'étoile</button>
                 <button type="button" className="btn btn-sm" onClick={() => onArchive(m)} title="Retire l'étoile et archive l'email dans Gmail">Archiver</button>
               </span>
