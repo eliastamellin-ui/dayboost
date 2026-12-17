@@ -6,6 +6,7 @@ import {
   fetchGoogleTasks,
   fetchMailFollowUps,
   fetchMailSuggestions,
+  fetchLinkedThreads,
   fetchStarred,
   hasScope,
   signIn,
@@ -17,7 +18,8 @@ import {
 import { useLocalState } from './store';
 import type { Suggestion } from './suggest';
 import { triage, type Verdict } from './ai';
-import { DRIVE_APPDATA, cloudEnabled, syncCloud } from './cloud';
+import { DRIVE_APPDATA, TASKS_KEY, cloudEnabled, syncCloud } from './cloud';
+import { taskThreadId } from './links';
 
 export interface GoogleState {
   connected: boolean;
@@ -30,6 +32,8 @@ export interface GoogleState {
   files: DriveFile[];
   suggestions: Suggestion[];
   starred: MailItem[];
+  /** Emails liés à une tâche ouverte, sans étoile : suivis aussi pour leurs réponses */
+  linked: MailItem[];
   verdicts: Record<string, Verdict>;
   connect: () => Promise<void>;
   sync: () => Promise<void>;
@@ -43,6 +47,7 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
   const [files, setFiles] = useLocalState<DriveFile[]>('dayboost.cache.files', []);
   const [suggestions, setSuggestions] = useLocalState<Suggestion[]>('dayboost.cache.suggestions', []);
   const [starred, setStarred] = useLocalState<MailItem[]>('dayboost.cache.starred', []);
+  const [linked, setLinked] = useLocalState<MailItem[]>('dayboost.cache.linkedMails', []);
   const [verdicts, setVerdicts] = useLocalState<Record<string, Verdict>>('dayboost.cache.verdicts', {});
   const [lastSync, setLastSync] = useLocalState<string | null>('dayboost.lastSync', null);
   const [connected, setConnected] = useState(() => localStorage.getItem('dayboost.google.connected') === '1');
@@ -71,12 +76,19 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
         }),
         run('Gmail (propositions)', () => fetchMailSuggestions(token), setSuggestions),
         ...(cloudEnabled() && hasScope(DRIVE_APPDATA) ? [run('Synchro entre appareils', () => syncCloud(token), () => {})] : []),
-        run('Gmail (étoilés)', () => fetchStarred(token), setStarred),
+        run('Gmail (étoilés)', () => fetchStarred(token), async (st) => {
+          setStarred(st);
+          // Emails liés à une tâche ouverte mais pas étoilés : suivis aussi.
+          const tasks: Task[] = JSON.parse(localStorage.getItem(TASKS_KEY) || '[]');
+          const starredIds = new Set(st.map((m) => m.threadId));
+          const ids = [...new Set(tasks.filter((t) => t.status !== 'fait' && !t.sample).map((t) => taskThreadId(t)).filter((id): id is string => !!id && !starredIds.has(id)))];
+          await run('Gmail (emails liés)', () => fetchLinkedThreads(token, ids), setLinked);
+        }),
       ]);
       setLastSync(new Date().toISOString());
       setError(errors.length ? errors.join(' · ') : null);
     },
-    [mergeGoogleTasks, setEvents, setMails, setFiles, setSuggestions, setStarred, setVerdicts, setLastSync],
+    [mergeGoogleTasks, setEvents, setMails, setFiles, setSuggestions, setStarred, setLinked, setVerdicts, setLastSync],
   );
 
   const sync = useCallback(async () => {
@@ -117,7 +129,8 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     setFiles([]);
     setSuggestions([]);
     setStarred([]);
-  }, [setEvents, setMails, setFiles, setSuggestions, setStarred]);
+    setLinked([]);
+  }, [setEvents, setMails, setFiles, setSuggestions, setStarred, setLinked]);
 
   // Au lancement, synchronise si une session Google est encore valide, puis toutes les 15 min.
   useEffect(() => {
@@ -128,5 +141,5 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
-  return { connected, configured: !!configuredClientId(), syncing, lastSync, error, events, mails, files, suggestions, starred, verdicts, connect, sync, disconnect };
+  return { connected, configured: !!configuredClientId(), syncing, lastSync, error, events, mails, files, suggestions, starred, linked, verdicts, connect, sync, disconnect };
 }
