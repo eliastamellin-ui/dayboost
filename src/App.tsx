@@ -17,7 +17,7 @@ import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
 import { GMAIL_MODIFY, archiveThread, configuredClientId, fetchMailForSummary, hasScope, signIn, storedToken, type MailItem } from './lib/google';
-import { SEEN_KEY, clearReplyNotifications, isNewReply, notifyReplies, replyKey } from './lib/replies';
+import { LINKED_KNOWN, SEEN_KEY, clearReplyNotifications, isNewReply, notifyReplies, replyKey } from './lib/replies';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: 'jour', label: 'Ma journée', icon: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></> },
@@ -438,19 +438,36 @@ export default function App() {
   // Réponses arrivées sur les emails à suivre : badge « Nouvelle réponse » jusqu'à ce que tu l'ouvres, et notification.
   const [repliesSeen, setRepliesSeen] = useLocalState<string[]>(SEEN_KEY, []);
   const markReplySeen = (m: MailItem) => m.reply && setRepliesSeen((s) => (s.includes(replyKey(m)) ? s : [...s.slice(-500), replyKey(m)]));
-  const newReplies = useMemo(() => new Map(starredShown.filter((m) => isNewReply(m, repliesSeen)).map((m) => [m.threadId, m])), [starredShown, repliesSeen]);
+  // Suivis : les emails étoilés, plus ceux liés à une tâche ouverte (« Email lié ») sans étoile.
+  const followed = useMemo(() => {
+    const ids = new Set(starredShown.map((m) => m.threadId));
+    return [...starredShown, ...g.linked.filter((m) => !ids.has(m.threadId))];
+  }, [starredShown, g.linked]);
+  const newReplies = useMemo(() => new Map(followed.filter((m) => isNewReply(m, repliesSeen)).map((m) => [m.threadId, m])), [followed, repliesSeen]);
   const replyTaskIds = useMemo(
     () => new Set(tasks.filter((t) => t.status !== 'fait' && newReplies.has(taskThreadId(t) || '')).map((t) => t.id)),
     [tasks, newReplies],
   );
   useEffect(() => {
-    void notifyReplies(starredShown, repliesSeen, (m) => taskForThread(tasks, m.threadId)?.title || m.subject).catch(() => {});
+    // Email tout juste lié à une tâche : le message déjà là quand tu l'as lié n'est pas une nouvelle réponse.
+    const known: string[] = JSON.parse(localStorage.getItem(LINKED_KNOWN) || '[]');
+    const first = g.linked.filter((m) => !known.includes(m.threadId));
+    let seen = repliesSeen;
+    if (first.length) {
+      localStorage.setItem(LINKED_KNOWN, JSON.stringify([...known, ...first.map((m) => m.threadId)].slice(-500)));
+      const keys = first.filter((m) => m.reply).map(replyKey);
+      if (keys.length) {
+        seen = [...repliesSeen, ...keys];
+        setRepliesSeen((s) => [...s.slice(-500), ...keys.filter((k) => !s.includes(k))]);
+      }
+    }
+    void notifyReplies(followed, seen, (m) => taskForThread(tasks, m.threadId)?.title || m.subject).catch(() => {});
     // Seulement quand la synchro Gmail rapporte de nouveaux emails.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [g.starred]);
+  }, [g.starred, g.linked]);
   // Réponse ouverte ou marquée « Vu » (ici ou sur l'autre appareil) : sa notification disparaît aussi.
   useEffect(() => {
-    void clearReplyNotifications(starredShown, repliesSeen).catch(() => {});
+    void clearReplyNotifications(followed, repliesSeen).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repliesSeen]);
   // Tâche liée à un email étoilé qui passe en Terminé : on propose de retirer l'étoile dans Gmail.

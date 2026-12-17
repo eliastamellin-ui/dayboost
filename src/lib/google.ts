@@ -490,6 +490,39 @@ export async function fetchStarred(token: string): Promise<MailItem[]> {
   return items.filter((x): x is MailItem => !!x).sort((a, b) => b.date.localeCompare(a.date));
 }
 
+/**
+ * Conversations liées à une tâche sans être étoilées (« Email lié » d'une tâche) : on regarde leur dernier message.
+ * S'il vient de quelqu'un d'autre que toi, il est donné comme réponse ; l'app ignore celui qu'elle voit au moment du lien.
+ */
+export async function fetchLinkedThreads(token: string, threadIds: string[]): Promise<MailItem[]> {
+  const me = localStorage.getItem(EMAIL_KEY)?.toLowerCase() || '';
+  const items = await Promise.all(
+    threadIds.slice(0, 40).map(async (id): Promise<MailItem | null> => {
+      const th = await api<{ messages?: GMsg[] }>(
+        token,
+        `https://gmail.googleapis.com/gmail/v1/users/me/threads/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`,
+      ).catch(() => null);
+      const msgs = (th?.messages || []).filter((m) => !m.labelIds?.includes('DRAFT'));
+      const last = msgs[msgs.length - 1];
+      if (!last) return null;
+      const fromMe = !!me && emailOf(header(last, 'From')) === me;
+      const date = new Date(Number(last.internalDate)).toISOString();
+      return {
+        id: last.id,
+        threadId: id,
+        from: cleanFrom(header(msgs[0], 'From')),
+        subject: header(msgs[0], 'Subject') || '(sans objet)',
+        snippet: decodeEntities(last.snippet || ''),
+        date,
+        kind: 'suivi' as const,
+        link: `https://mail.google.com/mail/u/0/#all/${id}`,
+        reply: fromMe ? undefined : { id: last.id, from: cleanFrom(header(last, 'From')), snippet: decodeEntities(last.snippet || ''), date },
+      };
+    }),
+  );
+  return items.filter((x): x is MailItem => !!x);
+}
+
 interface GPart {
   mimeType?: string;
   body?: { data?: string };

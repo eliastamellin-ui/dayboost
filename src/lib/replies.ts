@@ -6,6 +6,8 @@ import { pushEnabled, pushPrefs } from './push';
  * (ou marquée vue). La liste des réponses vues voyage entre appareils avec la synchro.
  */
 export const SEEN_KEY = 'dayboost.mails.repliesSeen';
+/** Conversations liées à une tâche déjà vues une première fois (leur message d'alors n'est pas une réponse) */
+export const LINKED_KNOWN = 'dayboost.mails.linkedKnown';
 const NOTIFIED_KEY = 'dayboost.mails.repliesNotified';
 
 /** Au-delà, une réponse jamais ouverte n'est plus signalée (évite de remonter de vieux échanges). */
