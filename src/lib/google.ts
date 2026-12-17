@@ -221,10 +221,32 @@ export async function tokenFor(account: string | undefined, scopes: string[] = [
 export const threadLink = (threadId: string, account?: string) =>
   account ? `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(account)}#all/${threadId}` : `https://mail.google.com/mail/u/0/#all/${threadId}`;
 
-/** Nom court d'une boîte : « ouiliving » pour elias@ouiliving.com, l'adresse entière pour un Gmail. */
-export function accountLabel(account: string): string {
-  const domain = account.split('@')[1] || '';
-  return /^(gmail|googlemail)\./.test(domain) || !domain ? account : domain.split('.')[0];
+/** Noms courts choisis pour chaque boîte (« Karma », « Ouiliving », « Elias »), par adresse */
+export const ACCOUNT_NAMES_KEY = 'dayboost.google.accountNames';
+export type AccountNames = Record<string, string>;
+
+const cap = (w: string) => (w ? w[0].toUpperCase() + w.slice(1) : w);
+
+/** Nom proposé avant que tu en choisisses un : le domaine d'une adresse pro, sinon le début de l'adresse Gmail. */
+export function defaultAccountName(email: string): string {
+  const [local, domain = ''] = email.split('@');
+  if (domain && !/^(gmail|googlemail)\./.test(domain)) return cap(domain.split('.')[0]);
+  return cap(local.split(/[._+-]/)[0] || local);
+}
+
+function readNames(): AccountNames {
+  try {
+    return JSON.parse(localStorage.getItem(ACCOUNT_NAMES_KEY) || '{}') as AccountNames;
+  } catch {
+    return {};
+  }
+}
+
+/** Nom court d'une boîte (sans `account` : le compte principal). */
+export function accountLabel(account?: string, names: AccountNames = readNames()): string {
+  const email = account ?? mainEmail();
+  if (!email) return 'Principal';
+  return names[email]?.trim() || defaultAccountName(email);
 }
 
 // Google limite le nombre d'appels simultanés (Gmail répond 403 « rateLimitExceeded » au-delà) :

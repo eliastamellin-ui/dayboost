@@ -604,3 +604,10 @@ a { color: var(--primary-ink); }
 .reply-banner .reply-badge { justify-self: start; background: var(--surface); }
 .reply-banner .muted { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .reply-actions { display: flex; gap: 8px; margin-top: 4px; }
+
+/* Boîtes mail : une couleur par boîte (principale, puis chaque autre boîte) */
+.mail-account.tone-0 { background: color-mix(in srgb, var(--logo-blue) 16%, transparent); color: var(--logo-blue); }
+.mail-account.tone-1 { background: color-mix(in srgb, var(--logo-coral) 18%, transparent); color: color-mix(in srgb, var(--logo-coral) 80%, var(--ink)); }
+.mail-account.tone-2 { background: color-mix(in srgb, var(--logo-mint) 22%, transparent); color: color-mix(in srgb, var(--logo-mint) 55%, var(--ink)); }
+.mail-account.tone-3 { background: color-mix(in srgb, var(--logo-violet) 16%, transparent); color: var(--logo-violet); }
+.account-name { flex: 0 1 130px; min-width: 90px; height: 34px; }

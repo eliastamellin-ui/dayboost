@@ -1,4 +1,5 @@
 import { REPEAT_LABEL } from '../lib/repeat';
+import { BoxPill, type Box } from './BoxPill';
 import { useEffect, useRef, useState } from 'react';
 import type { CalEvent, Status, Task } from '../lib/types';
 import { eventBadge, eventDay, eventLastDay, eventSpan, eventSub, PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateLabel, lateSince, progress, statusTone, toneOf, type Row, type Tone } from '../lib/logic';
@@ -128,6 +129,7 @@ export function Board({
   onFocus,
   onDayDone,
   replyTaskIds,
+  taskBox,
 }: {
   title: string;
   color: string;
@@ -144,6 +146,8 @@ export function Board({
   onDayDone?: (t: Task) => void;
   /** Tâches dont l'email lié a reçu une nouvelle réponse */
   replyTaskIds?: Set<string>;
+  /** Boîte mail de l'email lié à la tâche, quand plusieurs boîtes sont connectées */
+  taskBox?: (t: Task) => Box | null;
 }) {
   const dayCol = !!onDayDone;
   const today = todayISO();
@@ -254,6 +258,7 @@ export function Board({
                     <span className={`t ${r.task.status === 'fait' ? 'done' : ''} ${dayCol && r.task.dayDone === today ? 'day-done' : ''}`}>{r.task.title}</span>
                     <span className="s">
                       {replyTaskIds?.has(r.task.id) && <span className="reply-badge">Nouvelle réponse</span>}
+                      <BoxPill box={taskBox?.(r.task) ?? null} />
                       {taskSub(r.task)}
                     </span>
                   </span>
