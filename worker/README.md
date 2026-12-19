@@ -25,4 +25,23 @@ Les clés de signature (VAPID) sont créées toutes seules au premier appel : ri
 - `POST /test` `{ subscription }` : envoie une notification de test
 - `POST /unsubscribe` `{ subscription }` : oublie cet appareil
 
+- `POST /google/code` `{ code, key? }` : échange le code de la fenêtre Google, garde l'accès permanent, renvoie un jeton et une clé
+- `POST /google/token` `{ key }` : nouveau jeton Google sans fenêtre
+- `POST /google/forget` `{ key }` : oublie (et révoque) cet accès
+
+## Reconnexion Google sans fenêtre (facultatif)
+
+Sans serveur, Google ne donne qu'un accès d'une heure : l'app rouvre brièvement sa fenêtre pour le renouveler.
+Avec le secret du client OAuth, ce serveur garde un accès permanent et l'app se reconnecte sans rien afficher.
+
+1. Google Cloud Console > **API et services > Identifiants**, ouvre le client OAuth de DayBoost et copie son
+   **Code secret du client** (ou crée-en un avec **Ajouter un code secret**).
+2. Dans GitHub : nouveau secret de dépôt `GOOGLE_CLIENT_SECRET` avec cette valeur.
+3. Relance l'action **Mettre en ligne le serveur de notifications**.
+4. Rien à faire dans DayBoost : la prochaine fois que la fenêtre Google s'ouvre (au plus une heure après), elle donne
+   l'accès permanent, et ce sera la dernière.
+
+Tant que l'app Google est en mode « Test » dans l'écran de consentement, Google limite cet accès à 7 jours :
+la fenêtre réapparaît alors une fois par semaine.
+
 Seules les adresses listées dans `ALLOWED_ORIGINS` (wrangler.toml) peuvent écrire.

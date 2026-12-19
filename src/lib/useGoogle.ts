@@ -13,8 +13,10 @@ import {
   fetchLinkedThreads,
   fetchStarred,
   hasScope,
+  hasSilentAccess,
   removeAccount as removeGoogleAccount,
   renewAccount as renewGoogleAccount,
+  renewSilently,
   signIn,
   signOut,
   storedToken,
@@ -49,7 +51,7 @@ export interface GoogleState {
   renewAccount: (email: string) => Promise<void>;
   removeAccount: (email: string) => void;
   connect: () => Promise<void>;
-  sync: () => Promise<void>;
+  sync: (interactive?: boolean) => Promise<void>;
   disconnect: () => void;
 }
 
@@ -117,7 +119,8 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
         // Une boîte dont l'accès a expiré garde ses emails de la dernière synchro.
         ...extra.map((acc) =>
           run(`Gmail ${acc}`, async () => {
-            const t = accountToken(acc);
+            // Accès expiré : renouvelé sans fenêtre si le serveur le garde.
+            const t = accountToken(acc) ?? (await renewSilently(acc));
             if (!t) return null;
             const st = await fetchStarred(t, acc);
             return { st, linked: await fetchLinkedThreads(t, linkedIds(acc, st), acc) };
@@ -130,12 +133,18 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     [mergeGoogleTasks, setEvents, setMails, setFiles, setSuggestions, setStarred, setLinked, setVerdicts, setLastSync],
   );
 
-  const sync = useCallback(async () => {
+  /**
+   * `interactive` (par défaut) : si l'accès ne peut pas être renouvelé sans rien afficher, ouvre la fenêtre Google.
+   * Les synchros automatiques (lancement, retour sur l'app, toutes les 15 min) n'ouvrent jamais de fenêtre :
+   * le bandeau « Reconnecter » (ou ton prochain contact avec l'écran) prend le relais.
+   */
+  const sync = useCallback(async (interactive = true) => {
     if (busy.current) return;
     busy.current = true;
     setSyncing(true);
     try {
-      const token = storedToken() ?? (await signIn(true));
+      const token = storedToken() ?? (await renewSilently()) ?? (interactive ? await signIn(true) : null);
+      if (!token) return;
       setConnected(true);
       await pull(token);
     } catch (e) {
@@ -223,17 +232,18 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const expiredAccounts = useMemo(() => accounts.filter((a) => !accountToken(a)), [accounts, tokenTick, syncing]);
 
-  // Au lancement, synchronise si une session Google est encore valide, puis toutes les 15 min.
+  // Au lancement, synchronise si une session Google est encore valide (ou renouvelable sans fenêtre), puis toutes les 15 min.
   useEffect(() => {
     if (!connected) return;
-    if (storedToken()) void sync();
-    const id = window.setInterval(() => storedToken() && void sync(), 15 * 60 * 1000);
+    const canSync = () => !!storedToken() || hasSilentAccess();
+    if (canSync()) void sync(false);
+    const id = window.setInterval(() => canSync() && void sync(false), 15 * 60 * 1000);
     // Retour sur l'app (téléphone déverrouillé, onglet rouvert) : on resynchronise si la dernière synchro date
     // de plus d'une minute, pour qu'un email étoilé entre-temps apparaisse sans attendre les 15 min.
     const onBack = () => {
-      if (document.visibilityState !== 'visible' || !storedToken()) return;
+      if (document.visibilityState !== 'visible' || !canSync()) return;
       const last = Date.parse(localStorage.getItem('dayboost.lastSync')?.replace(/"/g, '') || '') || 0;
-      if (Date.now() - last > 60_000) void sync();
+      if (Date.now() - last > 60_000 || !storedToken()) void sync(false);
     };
     document.addEventListener('visibilitychange', onBack);
     window.addEventListener('focus', onBack);

@@ -8,6 +8,9 @@ workers_dev = true
 [vars]
 # Adresses autorisées à parler au serveur (l'app en ligne, et le serveur de dev).
 ALLOWED_ORIGINS = "https://eliastamellin-ui.github.io,http://localhost:5173"
+# Identifiant client OAuth de DayBoost (le même que dans public/config.js). Son secret, lui, est un secret Cloudflare
+# (GOOGLE_CLIENT_SECRET), envoyé par l'action GitHub : il permet de se reconnecter à Google sans fenêtre.
+GOOGLE_CLIENT_ID = "1061132614104-21loicdn2ep7a6a8unod8ctr2ht6suhd.apps.googleusercontent.com"
 
 [[durable_objects.bindings]]
 name = "HUB"
