@@ -13,6 +13,10 @@ import { buildPushHTTPRequest } from '@pushforge/builder';
 interface Env {
   HUB: DurableObjectNamespace<Hub>;
   ALLOWED_ORIGINS: string;
+  /** Identifiant client OAuth (le même que dans public/config.js) */
+  GOOGLE_CLIENT_ID?: string;
+  /** Secret du client OAuth (secret Cloudflare, jamais dans le code) : sans lui, pas de reconnexion invisible. */
+  GOOGLE_CLIENT_SECRET?: string;
 }
 
 interface Item {
@@ -63,6 +67,22 @@ export class Hub extends DurableObject<Env> {
     await this.ctx.storage.put<Sub>(key, { subscription, items: clean, sent: (prev?.sent || []).filter((id) => ids.has(id)), updatedAt: now });
     await this.plan();
     return clean.length;
+  }
+
+  // ---------- Accès Google permanent ----------
+  // Google ne donne un accès de plus d'une heure qu'à un serveur (« refresh token »). Il est gardé ici, rangé sous
+  // l'empreinte d'une clé aléatoire que seul l'appareil connaît : sans cette clé, impossible de s'en servir.
+
+  async getRefresh(key: string): Promise<string | undefined> {
+    return this.ctx.storage.get<string>('g:' + (await hash(key)));
+  }
+
+  async setRefresh(key: string, refresh: string) {
+    await this.ctx.storage.put('g:' + (await hash(key)), refresh);
+  }
+
+  async forgetRefresh(key: string) {
+    await this.ctx.storage.delete('g:' + (await hash(key)));
   }
 
   async remove(endpoint: string) {
@@ -123,6 +143,64 @@ async function hash(s: string) {
   return [...d.slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+interface GoogleToken {
+  access_token?: string;
+  refresh_token?: string;
+  expires_in?: number;
+  scope?: string;
+  error?: string;
+  error_description?: string;
+}
+
+async function googleToken(params: Record<string, string>): Promise<GoogleToken> {
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(params),
+  });
+  return (await res.json().catch(() => ({ error: 'bad_response' }))) as GoogleToken;
+}
+
+const randomKey = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/** Routes /google/… : échange du code de la fenêtre Google, puis nouveaux jetons sans fenêtre. */
+async function google(path: string, body: { code?: string; key?: string }, env: Env, hub: DurableObjectStub<Hub>, json: (d: unknown, s?: number) => Response) {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return json({ error: 'not configured' }, 501);
+  const creds = { client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET };
+  const key = typeof body.key === 'string' && /^[0-9a-f]{64}$/.test(body.key) ? body.key : '';
+  const out = (t: GoogleToken, k: string, offline: boolean) => json({ ok: true, access_token: t.access_token, expires_in: t.expires_in, scope: t.scope, key: k, offline });
+
+  if (path === '/google/code') {
+    if (typeof body.code !== 'string' || !body.code) return json({ error: 'missing code' }, 400);
+    // « postmessage » : le code vient de la fenêtre Google ouverte par l'app (Google Identity Services).
+    const t = await googleToken({ ...creds, code: body.code, grant_type: 'authorization_code', redirect_uri: 'postmessage' });
+    if (!t.access_token) return json({ error: t.error_description || t.error || 'échange refusé' }, 400);
+    const k = key || randomKey();
+    if (t.refresh_token) await hub.setRefresh(k, t.refresh_token);
+    return out(t, k, !!t.refresh_token || !!(key && (await hub.getRefresh(key))));
+  }
+  if (!key) return json({ error: 'missing key' }, 400);
+  if (path === '/google/token') {
+    const refresh = await hub.getRefresh(key);
+    if (!refresh) return json({ error: 'unknown key' }, 401);
+    const t = await googleToken({ ...creds, refresh_token: refresh, grant_type: 'refresh_token' });
+    if (t.error === 'invalid_grant') {
+      // Accès retiré par toi, ou expiré : l'app rouvrira la fenêtre Google.
+      await hub.forgetRefresh(key);
+      return json({ error: 'expired' }, 401);
+    }
+    if (!t.access_token) return json({ error: t.error_description || t.error || 'refus' }, 502);
+    return out(t, key, true);
+  }
+  if (path === '/google/forget') {
+    const refresh = await hub.getRefresh(key);
+    await hub.forgetRefresh(key);
+    if (refresh) await fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(refresh), { method: 'POST' }).catch(() => {});
+    return json({ ok: true });
+  }
+  return json({ error: 'not found' }, 404);
+}
+
 const validSub = (s: unknown): s is Sub['subscription'] => {
   const x = s as Sub['subscription'];
   return !!x && typeof x.endpoint === 'string' && /^https:\/\//.test(x.endpoint) && !!x.keys?.p256dh && !!x.keys?.auth;
@@ -140,11 +218,13 @@ export default {
     const hub = env.HUB.get(env.HUB.idFromName('main'));
     const path = new URL(request.url).pathname;
 
-    if (request.method === 'GET' && (path === '/' || path === '/vapid')) return json({ ok: true, publicKey: await hub.publicKey() });
+    if (request.method === 'GET' && (path === '/' || path === '/vapid'))
+      return json({ ok: true, publicKey: await hub.publicKey(), google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) });
     if (request.method !== 'POST') return json({ error: 'not found' }, 404);
     if (!allowed.includes(origin)) return json({ error: 'origin not allowed' }, 403);
     if (Number(request.headers.get('Content-Length') || 0) > 200_000) return json({ error: 'too large' }, 413);
-    const body = (await request.json().catch(() => null)) as { subscription?: unknown; items?: Item[] } | null;
+    const body = (await request.json().catch(() => null)) as { subscription?: unknown; items?: Item[]; code?: string; key?: string } | null;
+    if (body && path.startsWith('/google/')) return google(path, body, env, hub, json);
     if (!body || !validSub(body.subscription)) return json({ error: 'bad subscription' }, 400);
 
     if (path === '/sync') return json({ ok: true, count: await hub.save(body.subscription, Array.isArray(body.items) ? body.items : []) });

@@ -18,7 +18,7 @@ import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, p
 import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
-import { ACCOUNT_NAMES_KEY, GMAIL_MODIFY, gmailLinkProps, accountLabel, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
+import { ACCOUNT_NAMES_KEY, GMAIL_MODIFY, gmailLinkProps, accountLabel, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, hasSilentAccess, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
 import { LINKED_KNOWN, SEEN_KEY, clearReplyNotifications, isNewReply, notifyReplies, replyKey } from './lib/replies';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
@@ -584,8 +584,9 @@ export default function App() {
       window.removeEventListener('online', go);
     };
   }, [cloudOn]);
-  // L'accès Google dure 1 heure (sans serveur, pas d'accès permanent possible) : quand il a expiré,
-  // la première fois que tu touches l'écran, DayBoost le renouvelle tout seul puis resynchronise.
+  // L'accès Google dure 1 heure. Si le serveur garde un accès permanent, il est renouvelé sans rien afficher
+  // (au lancement, au retour sur l'app). Sinon, ou si Google demande une validation, la première fois que tu touches
+  // l'écran, DayBoost ouvre la fenêtre Google puis resynchronise.
   useEffect(() => {
     if (!g.connected) return;
     // Une seule tentative automatique toutes les 30 minutes : si la fenêtre Google est fermée ou refusée,
@@ -599,15 +600,18 @@ export default function App() {
         return true;
       };
       if (!storedToken()) {
+        if (g.syncing) return;
+        // Renouvelable sans fenêtre : pas besoin d'attendre 30 minutes ni d'ouvrir Google.
+        if (hasSilentAccess()) return void g.sync(false);
         if (due('dayboost.google.autoRenewAt')) void g.sync();
         return;
       }
-      const acc = g.expiredAccounts.find((a) => due(`dayboost.google.autoRenewAt:${a}`));
+      const acc = g.expiredAccounts.find((a) => hasSilentAccess(a) || due(`dayboost.google.autoRenewAt:${a}`));
       if (acc) void g.renewAccount(acc).catch(() => {});
     };
     window.addEventListener('pointerdown', onTouch, true);
     return () => window.removeEventListener('pointerdown', onTouch, true);
-  }, [g.connected, g.sync, g.expiredAccounts, g.renewAccount]);
+  }, [g.connected, g.sync, g.syncing, g.expiredAccounts, g.renewAccount]);
   const starredToTask = (m: MailItem) => {
     const t = newTask({
       title: m.subject.replace(/^((re|tr|fwd?|fw)\s*:\s*)+/i, '').trim() || m.subject,
@@ -846,7 +850,7 @@ export default function App() {
         )}
         {g.connected && !storedToken() && !g.syncing && (
           <p className="banner">
-            Ta connexion Google a expiré (elle dure 1 heure).{' '}
+            Ta connexion Google a expiré.{' '}
             <button type="button" className="link-btn" onClick={() => void g.sync()}>Reconnecter</button>
           </p>
         )}

@@ -4,11 +4,14 @@ import { newTask } from './store';
 import { detect, type Suggestion } from './suggest';
 import { linksFromHtml, linksFromText, pickLinks } from './links';
 import type { TaskLink } from './types';
+import { pushServer } from './push';
 
 /**
- * Connexion Google côté navigateur (Google Identity Services, « token model »).
- * Aucun serveur n'est nécessaire : le jeton reste dans ce navigateur, valable 1 heure,
- * puis l'app en redemande un.
+ * Connexion Google côté navigateur (Google Identity Services).
+ * Le jeton reste dans ce navigateur, valable 1 heure.
+ * - Si le serveur de notifications (dossier worker/) a le secret Google, il garde un accès permanent
+ *   (« refresh token ») et l'app renouvelle son jeton sans rien afficher.
+ * - Sinon, l'app en redemande un à Google, ce qui ouvre brièvement sa fenêtre.
  */
 export const SCOPES = [
   'https://www.googleapis.com/auth/calendar.readonly',
@@ -28,6 +31,12 @@ interface TokenClient {
   requestAccessToken: (o?: { prompt?: string }) => void;
 }
 
+interface CodeResponse {
+  code?: string;
+  error?: string;
+  error_description?: string;
+}
+
 declare global {
   interface Window {
     google?: {
@@ -41,6 +50,16 @@ declare global {
             callback: (r: TokenResponse) => void;
             error_callback?: (e: { type: string; message?: string }) => void;
           }) => TokenClient;
+          initCodeClient: (cfg: {
+            client_id: string;
+            scope: string;
+            login_hint?: string;
+            select_account?: boolean;
+            include_granted_scopes?: boolean;
+            ux_mode?: 'popup' | 'redirect';
+            callback: (r: CodeResponse) => void;
+            error_callback?: (e: { type: string; message?: string }) => void;
+          }) => { requestCode: () => void };
           revoke: (token: string, done?: () => void) => void;
         };
       };
@@ -118,19 +137,138 @@ async function requestToken(scopes: string[], prompt: string, loginHint?: string
   });
 }
 
-/** Ouvre la fenêtre Google si besoin. `silent` évite l'écran de choix quand l'accord est déjà donné. */
+// ---------- Accès permanent, gardé par le serveur ----------
+
+/** Clé (aléatoire) qui permet au serveur de redonner un jeton à cet appareil, par boîte (sans boîte : le compte principal). */
+const refreshKeyName = (account?: string) => (account ? `dayboost.google.refreshKey:${account}` : 'dayboost.google.refreshKey');
+
+/** Cette boîte peut être renouvelée sans fenêtre Google. */
+export const hasSilentAccess = (account?: string) => !!localStorage.getItem(refreshKeyName(account)) && !!pushServer();
+
+let serverCheck: { url: string; ok: Promise<boolean> } | null = null;
+/** Le serveur sait-il garder un accès Google (secret configuré) ? Demandé une fois par lancement. */
+function serverHasGoogle(): Promise<boolean> {
+  const url = pushServer();
+  if (!url) return Promise.resolve(false);
+  if (serverCheck?.url !== url) {
+    serverCheck = {
+      url,
+      ok: fetch(url + '/')
+        .then((r) => r.json() as Promise<{ google?: boolean }>)
+        .then((j) => !!j.google)
+        .catch(() => false),
+    };
+  }
+  return serverCheck.ok;
+}
+
+async function postServer<T>(path: string, body: unknown): Promise<{ status: number; data: T | null }> {
+  const res = await fetch(pushServer() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: res.status, data: (await res.json().catch(() => null)) as T | null };
+}
+
+interface ServerToken {
+  access_token?: string;
+  expires_in?: number;
+  scope?: string;
+  key?: string;
+  offline?: boolean;
+  error?: string;
+}
+
+const fromServer = (t: ServerToken): Granted => ({ token: t.access_token!, exp: Date.now() + (t.expires_in ?? 3600) * 1000, scope: t.scope || '' });
+
+/** Nouveau jeton sans fenêtre, si le serveur garde un accès pour cette boîte. Sinon null (la fenêtre Google prendra le relais). */
+async function silentToken(account?: string): Promise<Granted | null> {
+  const key = localStorage.getItem(refreshKeyName(account));
+  if (!key || !pushServer()) return null;
+  try {
+    const { status, data } = await postServer<ServerToken>('/google/token', { key });
+    // Accès retiré ou expiré : on oublie la clé, la prochaine connexion passera par la fenêtre Google.
+    if (status === 401 || status === 501) localStorage.removeItem(refreshKeyName(account));
+    return status === 200 && data?.access_token ? fromServer(data) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Fenêtre Google en mode « code » : le serveur échange le code contre un jeton et garde l'accès permanent. */
+async function requestCode(scopes: string[], loginHint?: string, selectAccount = false): Promise<string> {
+  const clientId = configuredClientId();
+  if (!clientId) throw new Error("L'identifiant Google (Client ID) n'est pas encore configuré. Va dans Réglages.");
+  await loadScript();
+  return new Promise((resolve, reject) => {
+    window.google!.accounts.oauth2
+      .initCodeClient({
+        client_id: clientId,
+        scope: scopes.join(' '),
+        login_hint: loginHint,
+        select_account: selectAccount,
+        include_granted_scopes: true,
+        ux_mode: 'popup',
+        callback: (r) => (r.code ? resolve(r.code) : reject(new Error(r.error_description || r.error || 'Connexion refusée'))),
+        error_callback: (e) => reject(new Error(e.message || 'Fenêtre Google fermée')),
+      })
+      .requestCode();
+  });
+}
+
+/**
+ * Demande l'accord à Google dans sa fenêtre. Avec le serveur, l'accès devient permanent pour cette boîte
+ * (`account`, sans boîte : le compte principal). Sans serveur, comme avant : jeton d'une heure.
+ */
+async function authorize(scopes: string[], opts: { account?: string; loginHint?: string; prompt: string }): Promise<Granted & { key?: string }> {
+  if (await serverHasGoogle()) {
+    const code = await requestCode(scopes, opts.loginHint, opts.prompt === 'select_account');
+    const oldKey = opts.account !== undefined || opts.prompt !== 'select_account' ? localStorage.getItem(refreshKeyName(opts.account)) : null;
+    const { data } = await postServer<ServerToken>('/google/code', { code, key: oldKey || undefined });
+    if (!data?.access_token) throw new Error(`Connexion Google refusée par le serveur${data?.error ? ` : ${data.error}` : ''}.`);
+    const g = fromServer(data) as Granted & { key?: string };
+    if (data.offline && data.key) g.key = data.key;
+    return g;
+  }
+  return requestToken(scopes, opts.prompt, opts.loginHint);
+}
+
+const covers = (g: Granted, scopes: string[]) => scopes.every((s) => g.scope.split(' ').includes(s));
+
+/**
+ * Jeton du compte principal. D'abord sans rien afficher (accès gardé par le serveur), sinon fenêtre Google.
+ * `silent` : dans la fenêtre, pas d'écran de choix quand l'accord est déjà donné.
+ */
 export async function signIn(silent = false, extraScopes: string[] = []): Promise<string> {
-  // Ton adresse, pour que Google ne te redemande pas de choisir ton compte à chaque renouvellement.
-  const g = await requestToken([...SCOPES, ...extraScopes], silent ? '' : 'consent', localStorage.getItem(EMAIL_KEY) || undefined);
-  localStorage.setItem(TOKEN_KEY, JSON.stringify(g));
+  const scopes = [...SCOPES, ...extraScopes];
+  let g: (Granted & { key?: string }) | null = await silentToken();
+  if (!g || !covers(g, scopes)) {
+    // Ton adresse, pour que Google ne te redemande pas de choisir ton compte à chaque renouvellement.
+    g = await authorize(scopes, { loginHint: localStorage.getItem(EMAIL_KEY) || undefined, prompt: silent ? '' : 'consent' });
+    if (g.key) localStorage.setItem(refreshKeyName(), g.key);
+  }
+  localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: g.token, exp: g.exp, scope: g.scope }));
   localStorage.setItem('dayboost.google.connected', '1');
   return g.token;
+}
+
+/** Renouvelle le jeton sans rien afficher. null si ce n'est pas possible (il faudra la fenêtre Google). */
+export async function renewSilently(account?: string): Promise<string | null> {
+  const g = await silentToken(account);
+  if (!g) return null;
+  localStorage.setItem(account ? accountTokenKey(account) : TOKEN_KEY, JSON.stringify(g));
+  return g.token;
+}
+
+/** Le serveur oublie l'accès permanent de cette boîte. */
+function forgetSilentAccess(account?: string) {
+  const key = localStorage.getItem(refreshKeyName(account));
+  localStorage.removeItem(refreshKeyName(account));
+  if (key && pushServer()) void postServer('/google/forget', { key }).catch(() => {});
 }
 
 export function signOut() {
   const t = storedToken();
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem('dayboost.google.connected');
+  forgetSilentAccess();
   if (t && window.google) window.google.accounts.oauth2.revoke(t);
 }
 
@@ -188,23 +326,33 @@ function forgetToken(token: string) {
  * Renvoie l'adresse (la liste des boîtes est tenue par l'app).
  */
 export async function addAccount(): Promise<string> {
-  const g = await requestToken(ACCOUNT_SCOPES, 'select_account');
+  const g = await authorize(ACCOUNT_SCOPES, { prompt: 'select_account' });
   const email = (await api<{ emailAddress: string }>(g.token, 'https://gmail.googleapis.com/gmail/v1/users/me/profile')).emailAddress.toLowerCase();
-  if (email === mainEmail()) throw new Error(`${email} est déjà ton compte principal.`);
-  localStorage.setItem(accountTokenKey(email), JSON.stringify(g));
+  if (email === mainEmail()) {
+    if (g.key) void postServer('/google/forget', { key: g.key }).catch(() => {});
+    throw new Error(`${email} est déjà ton compte principal.`);
+  }
+  localStorage.setItem(accountTokenKey(email), JSON.stringify({ token: g.token, exp: g.exp, scope: g.scope }));
+  if (g.key) localStorage.setItem(refreshKeyName(email), g.key);
   return email;
 }
 
-/** Renouvelle l'accès d'une boîte (fenêtre Google brève, sans écran de choix si l'accord est déjà donné). */
+/** Renouvelle l'accès d'une boîte : sans rien afficher si le serveur le garde, sinon fenêtre Google brève. */
 export async function renewAccount(account: string, extraScopes: string[] = [], silent = true): Promise<string> {
-  const g = await requestToken([...ACCOUNT_SCOPES, ...extraScopes], silent ? '' : 'consent', account);
-  localStorage.setItem(accountTokenKey(account), JSON.stringify(g));
+  const scopes = [...ACCOUNT_SCOPES, ...extraScopes];
+  let g: (Granted & { key?: string }) | null = await silentToken(account);
+  if (!g || !covers(g, scopes)) {
+    g = await authorize(scopes, { account, loginHint: account, prompt: silent ? '' : 'consent' });
+    if (g.key) localStorage.setItem(refreshKeyName(account), g.key);
+  }
+  localStorage.setItem(accountTokenKey(account), JSON.stringify({ token: g.token, exp: g.exp, scope: g.scope }));
   return g.token;
 }
 
 export function removeAccount(account: string) {
   const g = readGranted(accountTokenKey(account));
   localStorage.removeItem(accountTokenKey(account));
+  forgetSilentAccess(account);
   if (g && window.google) window.google.accounts.oauth2.revoke(g.token);
 }
 
