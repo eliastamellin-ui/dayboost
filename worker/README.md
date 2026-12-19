@@ -38,7 +38,8 @@ Avec le secret du client OAuth, ce serveur garde un accès permanent et l'app se
    **Code secret du client** (ou crée-en un avec **Ajouter un code secret**).
 2. Dans GitHub : nouveau secret de dépôt `GOOGLE_CLIENT_SECRET` avec cette valeur.
 3. Relance l'action **Mettre en ligne le serveur de notifications**.
-4. Dans DayBoost, reconnecte Google une fois (Réglages > Se déconnecter puis Se connecter) pour donner l'accès permanent.
+4. Rien à faire dans DayBoost : la prochaine fois que la fenêtre Google s'ouvre (au plus une heure après), elle donne
+   l'accès permanent, et ce sera la dernière.
 
 Tant que l'app Google est en mode « Test » dans l'écran de consentement, Google limite cet accès à 7 jours :
 la fenêtre réapparaît alors une fois par semaine.
