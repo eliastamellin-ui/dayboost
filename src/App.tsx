@@ -19,6 +19,7 @@ import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
 import { ACCOUNT_NAMES_KEY, GMAIL_MODIFY, gmailLinkProps, accountLabel, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, hasSilentAccess, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
+import { DEFAULT_MAIL_FILTERS, MAIL_FILTERS_KEY, afterSince, type MailFilters } from './lib/mailFilters';
 import { LINKED_KNOWN, SEEN_KEY, clearReplyNotifications, isNewReply, notifyReplies, replyKey } from './lib/replies';
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
@@ -28,9 +29,10 @@ const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: 'reglages', label: 'Réglages', icon: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></> },
 ];
 
-type SettingsId = 'comptes' | 'notifications' | 'planning' | 'apparence' | 'donnees';
+type SettingsId = 'comptes' | 'emails' | 'notifications' | 'planning' | 'apparence' | 'donnees';
 const SETTINGS: { id: SettingsId; label: string; color: string; icon: React.ReactNode }[] = [
   { id: 'comptes', label: 'Comptes', color: 'var(--logo-blue)', icon: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></> },
+  { id: 'emails', label: 'Emails affichés', color: 'var(--logo-mint)', icon: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></> },
   { id: 'notifications', label: 'Notifications', color: 'var(--logo-coral)', icon: <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></> },
   { id: 'planning', label: 'Planning du jour', color: 'var(--logo-sun)', icon: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></> },
   { id: 'apparence', label: 'Apparence', color: 'var(--logo-violet)', icon: <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /> },
@@ -459,15 +461,30 @@ export default function App() {
   const categories = useMemo(() => [...new Set(tasks.map((t) => t.category).filter(Boolean))].sort(), [tasks]);
   const groups = useMemo(() => dayGroups(tasks, g.events), [tasks, g.events]);
   const hasSamples = tasks.some((t) => t.sample);
+  // Réglages › Emails affichés : les listes d'emails cochées et la date de début.
+  const [storedMailFilters, setMailFilters] = useLocalState<Partial<MailFilters>>(MAIL_FILTERS_KEY, DEFAULT_MAIL_FILTERS);
+  const mailF = useMemo<MailFilters>(() => ({ ...DEFAULT_MAIL_FILTERS, ...storedMailFilters }), [storedMailFilters]);
+  const updateMailFilters = (p: Partial<MailFilters>) => setMailFilters((f) => ({ ...DEFAULT_MAIL_FILTERS, ...f, ...p }));
+  // Les listes déjà chargées sont filtrées tout de suite ; une synchro suit pour aller chercher ce qui manque.
+  const mailFiltersJson = JSON.stringify(mailF);
+  const firstFilters = useRef(mailFiltersJson);
+  const { connected: gConnected, sync: gSync } = g;
+  useEffect(() => {
+    if (mailFiltersJson === firstFilters.current || !gConnected) return;
+    firstFilters.current = mailFiltersJson;
+    const t = setTimeout(() => void gSync(false), 1200);
+    return () => clearTimeout(t);
+  }, [mailFiltersJson, gConnected, gSync]);
   // Propositions déjà acceptées ou ignorées : on ne les remontre pas.
   const [handled, setHandled] = useLocalState<string[]>('dayboost.suggestions.handled', []);
   const suggestions = useMemo(() => {
     const seen = new Set<string>();
+    if (!mailF.suggestions) return [];
     return g.suggestions
       .filter((s) => !handled.includes(s.id) && !(s.date && s.date < todayISO()) && !tasks.some((t) => taskThreadId(t) === s.threadId))
       .filter((s) => (seen.has(s.threadId) ? false : (seen.add(s.threadId), true)))
       .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
-  }, [g.suggestions, handled, tasks]);
+  }, [g.suggestions, handled, tasks, mailF]);
   const markHandled = (s: Suggestion) => setHandled((h) => [...h.slice(-300), s.id]);
   // Emails archivés : retirés de la liste tout de suite, puis archivés dans Gmail.
   // Si un nouveau message arrive dans la conversation, elle peut revenir.
@@ -477,12 +494,19 @@ export default function App() {
   const nextEvent = g.events
     .filter((e) => !e.allDay && e.start.slice(0, 10) === todayISO() && new Date(e.start).getTime() > Date.now())
     .sort((a, b) => a.start.localeCompare(b.start))[0];
-  const followUps = useMemo(() => g.mails.filter((m) => !hiddenMails.includes(`${m.threadId}:${m.id}`)), [g.mails, hiddenMails]);
+  const followUps = useMemo(
+    () =>
+      g.mails.filter(
+        (m) => !hiddenMails.includes(`${m.threadId}:${m.id}`) && (m.kind === 'a_repondre' ? mailF.toReply : mailF.waiting) && afterSince(m.date, mailF),
+      ),
+    [g.mails, hiddenMails, mailF],
+  );
   // Étoilés de plus d'un an : masqués (l'étoile reste dans Gmail).
   const starredShown = useMemo(() => {
+    if (!mailF.starred) return [];
     const limit = toISODate(addDays(new Date(), -365));
-    return g.starred.filter((m) => m.date.slice(0, 10) >= limit && !hiddenMails.includes(`${m.threadId}:${m.id}`));
-  }, [g.starred, hiddenMails]);
+    return g.starred.filter((m) => m.date.slice(0, 10) >= limit && afterSince(m.date, mailF) && !hiddenMails.includes(`${m.threadId}:${m.id}`));
+  }, [g.starred, hiddenMails, mailF]);
   // Réponses arrivées sur les emails à suivre : badge « Nouvelle réponse » jusqu'à ce que tu l'ouvres, et notification.
   const [repliesSeen, setRepliesSeen] = useLocalState<string[]>(SEEN_KEY, []);
   const markReplySeen = (m: MailItem) => m.reply && setRepliesSeen((s) => (s.includes(replyKey(m)) ? s : [...s.slice(-500), replyKey(m)]));
@@ -810,6 +834,10 @@ export default function App() {
   const panel: SettingsId = settingsTab ?? 'comptes';
   const settingsStatus: Record<SettingsId, string> = {
     comptes: [g.connected ? 'Google connecté' : 'Google non connecté', ...(g.accounts.length ? [`${g.accounts.length} autre${g.accounts.length > 1 ? 's' : ''} boîte${g.accounts.length > 1 ? 's' : ''}`] : []), aiSaved ? 'Gemini prêt' : 'Gemini sans clé'].join(' · '),
+    emails: [
+      `${[mailF.starred, mailF.suggestions, mailF.toReply, mailF.waiting].filter(Boolean).length} liste${[mailF.starred, mailF.suggestions, mailF.toReply, mailF.waiting].filter(Boolean).length > 1 ? 's' : ''} sur 4`,
+      mailF.since ? `depuis le ${fromISODate(mailF.since).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'sans date de début',
+    ].join(' · '),
     notifications: pushOn ? 'Activées sur cet appareil' : 'Désactivées',
     planning: carryOver ? 'Report automatique activé' : 'Report automatique désactivé',
     apparence: THEME_SHORT[theme],
@@ -886,7 +914,7 @@ export default function App() {
               }
             />
           ))}
-        {g.connected && <StarredBoard
+        {g.connected && mailF.starred && <StarredBoard
             mails={starredShown}
             tasks={tasks}
             onTask={starredToTask}
@@ -898,9 +926,9 @@ export default function App() {
             onSeen={markReplySeen}
             boxOf={boxOf}
           />}
-        {g.connected && <SuggestionBoard items={suggestions} onTask={suggestionToTask} onDone={markHandled} />}
+        {g.connected && mailF.suggestions && <SuggestionBoard items={suggestions} onTask={suggestionToTask} onDone={markHandled} />}
         {mailError && <p className="banner banner-error" role="alert">{mailError}</p>}
-        {g.connected && <MailBoard mails={followUps} verdicts={g.verdicts} onArchive={(m) => void archiveMail(m)} />}
+        {g.connected && (mailF.toReply || mailF.waiting) && <MailBoard mails={followUps} verdicts={g.verdicts} onArchive={(m) => void archiveMail(m)} />}
       </>
     );
   } else if (view === 'taches') {
@@ -1160,6 +1188,68 @@ export default function App() {
                 <input id="client-id" className="grow" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="xxxx.apps.googleusercontent.com" />
                 <button type="submit" className="btn">Enregistrer</button>
               </form>
+            </section>
+              </>
+            )}
+            {panel === 'emails' && (
+              <>
+            <section className="card">
+              <h2>Listes d'emails</h2>
+              <p className="muted">Coche ce que tu veux voir sur « Ma journée ». Rien n'est modifié dans Gmail.</p>
+              <div className="mail-filters">
+                {([
+                  ['starred', 'Emails à suivre', 'Les emails que tu as étoilés dans Gmail, avec les réponses qui arrivent.'],
+                  ['suggestions', 'Proposé depuis tes emails', 'Les rendez-vous et choses à faire repérés dans les emails des 7 derniers jours.'],
+                  ['toReply', 'À répondre', "Les emails d'une vraie personne, encore dans ta boîte, sans réponse de ta part (14 derniers jours)."],
+                  ['waiting', 'En attente de réponse', "Les emails que tu as envoyés il y a plus de 3 jours, restés sans retour."],
+                ] as const).map(([key, label, hint]) => (
+                  <label key={key} className="switch-row">
+                    <input type="checkbox" checked={mailF[key]} onChange={(e) => updateMailFilters({ [key]: e.target.checked })} />
+                    <span>
+                      <strong>{label}</strong>
+                      <span className="muted small">{hint}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </section>
+            <section className="card">
+              <h2>Trier encore</h2>
+              <div className="mail-filters">
+                <label className="switch-row">
+                  <input type="checkbox" checked={mailF.knownOnly} onChange={(e) => updateMailFilters({ knownOnly: e.target.checked })} />
+                  <span>
+                    <strong>Seulement les personnes à qui j'ai déjà écrit</strong>
+                    <span className="muted small">Pour « À répondre » : un inconnu qui t'écrit n'y apparaît pas.</span>
+                  </span>
+                </label>
+                <label className="switch-row">
+                  <input type="checkbox" checked={mailF.importantOnly} onChange={(e) => updateMailFilters({ importantOnly: e.target.checked })} />
+                  <span>
+                    <strong>Seulement les emails importants</strong>
+                    <span className="muted small">Ceux que Gmail marque d'une étiquette jaune « Important ». Pratique quand la boîte reçoit beaucoup d'emails.</span>
+                  </span>
+                </label>
+              </div>
+            </section>
+            <section className="card">
+              <h2><label htmlFor="mail-since">Date de début</label></h2>
+              <p className="muted">
+                Les emails plus anciens que cette date sont ignorés, même étoilés. Choisis une date récente si ta boîte est en désordre depuis longtemps :
+                tu repars de zéro sans rien trier dans Gmail.
+              </p>
+              <div className="row-gap">
+                <input
+                  id="mail-since"
+                  type="date"
+                  value={mailF.since}
+                  max={todayISO()}
+                  onChange={(e) => updateMailFilters({ since: e.target.value })}
+                />
+                <button type="button" className="btn btn-sm" onClick={() => updateMailFilters({ since: todayISO() })}>Aujourd'hui</button>
+                <button type="button" className="btn btn-sm" onClick={() => updateMailFilters({ since: toISODate(addDays(new Date(), -30)) })}>Il y a 1 mois</button>
+                {mailF.since && <button type="button" className="btn btn-sm btn-ghost-danger" onClick={() => updateMailFilters({ since: '' })}>Pas de limite</button>}
+              </div>
             </section>
               </>
             )}
