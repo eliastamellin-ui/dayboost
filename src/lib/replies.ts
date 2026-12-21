@@ -38,7 +38,7 @@ export async function notifyReplies(mails: MailItem[], seen: string[], subjectOf
     await reg.showNotification(`Réponse de ${m.reply!.from}`, {
       body: `${subjectOf(m)}\n${m.reply!.snippet}`.slice(0, 300),
       tag: `reply:${m.threadId}`,
-      badge: 'icon-192.png',
+      badge: 'notification-badge.png',
       data: { url: './' },
     });
 }

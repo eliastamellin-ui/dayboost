@@ -12,7 +12,9 @@ self.addEventListener('push', (event) => {
       body: data.body || '',
       tag: data.tag || undefined,
       // Pas d'« icon » : sur Android il s'affiche en grand à droite, en double du logo de l'app déjà à gauche.
-      badge: 'icon-192.png',
+      // « badge » = petite icône de la barre d'état Android : Android n'en garde que la transparence,
+      // donc il faut une silhouette blanche sur fond transparent (sinon on voit un carré blanc).
+      badge: 'notification-badge.png',
       data: { url: data.url || './' },
     }),
   );
