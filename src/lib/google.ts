@@ -5,6 +5,7 @@ import { detect, type Suggestion } from './suggest';
 import { linksFromHtml, linksFromText, pickLinks } from './links';
 import type { TaskLink } from './types';
 import { pushServer } from './push';
+import { afterSince, gmailQuery, mailFilters } from './mailFilters';
 
 /**
  * Connexion Google côté navigateur (Google Identity Services).
@@ -638,9 +639,11 @@ function isAutomatic(m: GMsg) {
 export async function fetchMailFollowUps(token: string): Promise<MailItem[]> {
   const me = (await api<{ emailAddress: string }>(token, 'https://gmail.googleapis.com/gmail/v1/users/me/profile')).emailAddress.toLowerCase();
   localStorage.setItem(EMAIL_KEY, me);
+  // Réglages › Emails : ce que tu as coché, et la date de début.
+  const f = mailFilters();
   const queries = [
-    { q: 'in:inbox newer_than:14d -category:promotions -category:social -category:updates -category:forums', max: 30 },
-    { q: 'in:sent newer_than:14d', max: 25 },
+    ...(f.toReply ? [{ q: `in:inbox newer_than:14d -category:promotions -category:social -category:updates -category:forums ${gmailQuery(f)}`.trim(), max: 30 }] : []),
+    ...(f.waiting ? [{ q: `in:sent newer_than:14d ${gmailQuery(f, { important: false })}`.trim(), max: 25 }] : []),
   ];
   const threadIds = new Map<string, string>();
   for (const { q, max } of queries) {
@@ -675,8 +678,9 @@ export async function fetchMailFollowUps(token: string): Promise<MailItem[]> {
       const fromMe = from === me;
       const ageDays = (now - Number(last.internalDate)) / 86400000;
       let kind: MailItem['kind'] | null = null;
-      if (!fromMe && last.labelIds?.includes('INBOX') && ageDays >= 1 && !isAutomatic(last) && (await isKnown(from))) kind = 'a_repondre';
-      if (fromMe && ageDays >= 3) {
+      if (!afterSince(new Date(Number(last.internalDate)).toISOString(), f)) return;
+      if (f.toReply && !fromMe && last.labelIds?.includes('INBOX') && ageDays >= 1 && !isAutomatic(last) && (!f.knownOnly || (await isKnown(from)))) kind = 'a_repondre';
+      if (f.waiting && fromMe && ageDays >= 3) {
         const to = `${header(last, 'To')},${header(last, 'Cc')}`.split(',').map(emailOf).filter(Boolean);
         if (to.some((a) => a !== me)) kind = 'en_attente';
       }
@@ -710,7 +714,9 @@ export async function archiveThread(token: string, threadId: string, removeLabel
  * ou d'une chose à faire : Dayboost les propose comme RDV ou comme tâche.
  */
 export async function fetchMailSuggestions(token: string): Promise<Suggestion[]> {
-  const q = 'in:inbox newer_than:7d -category:promotions -category:social -category:forums';
+  const f = mailFilters();
+  if (!f.suggestions) return [];
+  const q = `in:inbox newer_than:7d -category:promotions -category:social -category:forums ${gmailQuery(f)}`.trim();
   const res = await api<{ messages?: { id: string }[] }>(
     token,
     `https://gmail.googleapis.com/gmail/v1/users/me/messages?${new URLSearchParams({ q, maxResults: '30' })}`,
@@ -753,9 +759,11 @@ export async function fetchStarred(token: string, account?: string): Promise<Mai
     localStorage.setItem(EMAIL_KEY, me);
   }
   const mine = myAddresses();
+  const f = mailFilters();
+  if (!f.starred) return [];
   const res = await api<{ threads?: { id: string; historyId: string }[] }>(
     token,
-    `https://gmail.googleapis.com/gmail/v1/users/me/threads?${new URLSearchParams({ q: 'is:starred newer_than:1y', maxResults: '30' })}`,
+    `https://gmail.googleapis.com/gmail/v1/users/me/threads?${new URLSearchParams({ q: `is:starred newer_than:1y ${gmailQuery(f, { important: false })}`.trim(), maxResults: '30' })}`,
   );
   const items = await Promise.all(
     (res.threads || []).map(async ({ id, historyId }): Promise<MailItem | null> => {

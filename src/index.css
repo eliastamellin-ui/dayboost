@@ -527,6 +527,7 @@ a { color: var(--primary-ink); }
 .switch-row { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
 .switch-row input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--logo-blue); flex: none; }
 .switch-row > span { display: flex; flex-direction: column; gap: 2px; }
+.mail-filters { display: flex; flex-direction: column; gap: 14px; }
 .btn-ai { gap: 6px; background: linear-gradient(120deg, var(--logo-coral), var(--logo-violet) 55%, var(--logo-blue)); border-color: transparent; color: #fff; }
 .btn-ai:disabled { opacity: .85; }
 
