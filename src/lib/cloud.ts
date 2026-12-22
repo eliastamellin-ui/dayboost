@@ -1,17 +1,23 @@
 import { AI_KEY } from './ai';
+import { api, hasScope, mainEmail, signOut } from './google';
 import { AI_PREF, applyPrefs, localPrefs, mergePrefs, type Prefs } from './syncedPrefs';
 import type { Task } from './types';
 
 /**
- * Synchro entre appareils via un dossier caché de ton Google Drive (« appDataFolder ») :
+ * Compte DayBoost : l'adresse Google avec laquelle tu te connectes. Tes données suivent ce compte, pas l'appareil.
+ * Elles sont gardées dans un dossier caché de ton Google Drive (« appDataFolder ») :
  * seul DayBoost peut le lire, il n'apparaît pas dans ton Drive. Pas de serveur.
  * Ensuite, chaque appareil fusionne : pour une même tâche, la version modifiée en dernier gagne,
  * et une tâche supprimée sur un appareil disparaît aussi sur l'autre.
  */
 export const DRIVE_APPDATA = 'https://www.googleapis.com/auth/drive.appdata';
 const FILE = 'dayboost-data.json';
-const ENABLED = 'dayboost.cloud.enabled';
+export const ENABLED = 'dayboost.cloud.enabled';
 const LAST = 'dayboost.cloud.lastSync';
+/** Adresse du compte à qui appartiennent les données de cet appareil */
+export const OWNER = 'dayboost.account';
+/** Modifications qui n'ont pas pu partir avant une déconnexion : reprises à la prochaine connexion de ce compte. */
+const PENDING = 'dayboost.pending:';
 export const TASKS_KEY = 'dayboost.tasks.v1';
 export const DELETED_TASKS = 'dayboost.deletedTasks';
 
@@ -32,9 +38,8 @@ interface CloudData {
 
 export const cloudEnabled = () => localStorage.getItem(ENABLED) === '1';
 export const cloudLastSync = () => localStorage.getItem(LAST);
-export function disableCloud() {
-  localStorage.removeItem(ENABLED);
-}
+/** Les données d'avant les comptes appartiennent au dernier compte Google connecté ici. */
+export const accountOwner = () => localStorage.getItem(OWNER) || mainEmail();
 
 const read = <T,>(k: string, d: T): T => {
   try {
@@ -71,8 +76,8 @@ function snapshot(): CloudData {
 }
 
 /** Remplace les données de cet appareil par celles reçues. */
-function apply(d: CloudData) {
-  const samples = read<Task[]>(TASKS_KEY, []).filter((t) => t.sample);
+function apply(d: CloudData, dropSamples = false) {
+  const samples = dropSamples ? [] : read<Task[]>(TASKS_KEY, []).filter((t) => t.sample);
   write(TASKS_KEY, JSON.stringify([...d.tasks, ...samples.filter((s) => !d.deletedTasks[s.id])]));
   write(DELETED_TASKS, JSON.stringify(d.deletedTasks));
   for (const k of SETS) write(k, JSON.stringify(d.sets[k] || []));
@@ -111,7 +116,7 @@ export function merge(a: CloudData, b: CloudData): CloudData {
 async function drive<T>(token: string, url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init?.headers || {}) } });
   if (res.status === 401) throw new Error('Session Google expirée : reconnecte-toi.');
-  if (res.status === 403) throw new Error("Autorisation Drive manquante : clique sur « Activer la synchro » dans Réglages.");
+  if (res.status === 403) throw new Error("Autorisation Drive manquante : reconnecte-toi dans Réglages › Comptes.");
   if (!res.ok) throw new Error(`Google Drive a répondu ${res.status}`);
   return (res.status === 204 ? null : res.json()) as Promise<T>;
 }
@@ -149,25 +154,102 @@ async function upload(token: string, id: string | null, data: CloudData) {
   });
 }
 
-/** Y a-t-il déjà des données DayBoost dans le Drive ? (pour la première activation) */
-export async function remoteInfo(token: string): Promise<{ exists: boolean; tasks: number; savedAt?: string }> {
+// ---------- Compte ----------
+
+/** Ce qui reste sur l'appareil quand on change de compte : tout le reste appartient au compte. */
+const DEVICE_KEYS = ['dayboost.clientId', 'dayboost.pushServer', 'dayboost.pushSub', 'dayboost.seeded'];
+
+/** Met de côté ce qui n'a pas pu être envoyé dans le compte. */
+function stash(owner: string) {
+  if (!owner) return;
+  const before = read<CloudData | null>(PENDING + owner, null);
+  localStorage.setItem(PENDING + owner, JSON.stringify(before ? merge(snapshot(), before) : snapshot()));
+}
+
+/** Retire de cet appareil les données du compte. La page doit être rechargée juste après. */
+function clearDevice(keep: string[] = []) {
+  for (const k of Object.keys(localStorage))
+    if (k.startsWith('dayboost.') && !DEVICE_KEYS.includes(k) && !keep.includes(k) && !k.startsWith(PENDING)) localStorage.removeItem(k);
+}
+
+async function emailOf(token: string): Promise<string> {
+  const gmail = await api<{ emailAddress: string }>(token, 'https://gmail.googleapis.com/gmail/v1/users/me/profile').catch(() => null);
+  const email = gmail?.emailAddress ?? (await drive<{ user: { emailAddress: string } }>(token, 'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)')).user.emailAddress;
+  return email.toLowerCase();
+}
+
+let checked = { token: '', email: '' };
+/** Adresse du compte de ce jeton (demandée une fois par jeton). */
+async function identify(token: string): Promise<string> {
+  if (checked.token !== token) checked = { token, email: await emailOf(token) };
+  return checked.email;
+}
+
+/** Même tâche saisie à la main sur deux appareils avant le compte : identique en tout point, on n'en garde qu'une. */
+const sameTask = (t: Task) => JSON.stringify([t.title.trim(), t.status, t.date, t.time, t.deadline, t.priority, t.category, t.notes, t.steps.map((s) => [s.title, s.done, s.date]), t.mail?.threadId]);
+
+/**
+ * À appeler avec un jeton du compte principal avant de lire quoi que ce soit. Si les données d'ici sont celles d'un autre
+ * compte, elles sont mises de côté et l'appareil repart avec le nouveau (« switched » : recharger la page).
+ */
+export async function claimDevice(token: string): Promise<'ok' | 'switched'> {
+  const email = await identify(token);
+  const owner = accountOwner();
+  if (owner && owner !== email) {
+    await running?.catch(() => {});
+    stash(owner);
+    clearDevice(['dayboost.google.token', 'dayboost.google.connected', 'dayboost.google.refreshKey']);
+    localStorage.setItem(OWNER, email);
+    return 'switched';
+  }
+  localStorage.setItem(OWNER, email);
+  return 'ok';
+}
+
+/** Première connexion de cet appareil : ses données et celles du compte sont réunies. Ensuite, `syncCloud` suffit. */
+export async function linkAccount(token: string): Promise<void> {
+  const email = await identify(token);
+  const pending = read<CloudData | null>(PENDING + email, null);
+  if (!hasScope(DRIVE_APPDATA) || (cloudEnabled() && !pending)) return;
+
   const id = await findFile(token);
-  if (!id) return { exists: false, tasks: 0 };
-  const d = await download(token, id);
-  return { exists: true, tasks: d.tasks.length, savedAt: d.savedAt };
+  const remote = id ? await download(token, id) : null;
+  let mine = snapshot();
+  if (pending) mine = merge(mine, pending);
+  if (remote) {
+    const ids = new Set(remote.tasks.map((t) => t.id));
+    const same = new Set(remote.tasks.map(sameTask));
+    mine = { ...mine, tasks: mine.tasks.filter((t) => ids.has(t.id) || !same.has(sameTask(t))) };
+  }
+  const merged = remote ? merge(mine, remote) : mine;
+  // Le compte a déjà de vraies tâches : les exemples ne servent plus.
+  apply(merged, merged.tasks.length > 0);
+  await upload(token, id, merged);
+  localStorage.removeItem(PENDING + email);
+  write(ENABLED, '1');
+  write(LAST, new Date().toISOString());
 }
 
 /**
- * Première activation sur cet appareil :
- * - « upload » : les données de cet appareil deviennent la base (remplacent celles du Drive) ;
- * - « download » : cet appareil reprend les données du Drive (les siennes sont remplacées).
+ * Déconnexion : les derniers changements partent dans le compte, puis l'appareil est vidé. Sans réseau, ils sont gardés
+ * de côté pour la prochaine connexion. Tes autres appareils restent connectés. La page doit être rechargée juste après.
  */
-export async function enableCloud(token: string, mode: 'upload' | 'download') {
-  const id = await findFile(token);
-  if (mode === 'download' && id) apply(await download(token, id));
-  else await upload(token, id, snapshot());
-  localStorage.setItem(ENABLED, '1');
-  localStorage.setItem(LAST, new Date().toISOString());
+export async function closeAccount(token: string | null) {
+  if (cloudEnabled()) {
+    try {
+      await running?.catch(() => {});
+      if (!token) throw new Error('hors ligne');
+      await syncCloud(token);
+    } catch {
+      stash(accountOwner());
+    }
+    signOut();
+    clearDevice();
+    return;
+  }
+  // Jamais reliées à un compte : les données restent sur cet appareil, seul ce qui vient de Google s'en va.
+  signOut();
+  for (const k of Object.keys(localStorage)) if (k.startsWith('dayboost.cache.')) localStorage.removeItem(k);
 }
 
 let running: Promise<void> | null = null;
@@ -178,19 +260,25 @@ export function syncCloud(token: string): Promise<void> {
   if (!cloudEnabled()) return Promise.resolve();
   if (running) return running;
   running = (async () => {
+    // Jamais les données d'un compte dans le Drive d'un autre.
+    if ((await identify(token)) !== accountOwner()) throw new Error('Ce compte Google n\'est pas celui de cet appareil.');
     const meta = await findFileMeta(token);
     const id = meta?.id || null;
-    const local = snapshot();
+    let local = snapshot();
     // Rien n'a changé ni ici ni dans le Drive depuis la dernière synchro : on s'arrête là (1 seul petit appel).
     const localHash = JSON.stringify({ ...local, savedAt: '' });
     if (meta && meta.modifiedTime === lastRemote && localHash === lastLocal) return;
     const remote = id ? await download(token, id) : null;
+    // Relu après le téléchargement : une tâche modifiée entre-temps ne doit pas être écrasée.
+    local = snapshot();
     const merged = remote ? merge(local, remote) : local;
     const strip = (d: CloudData) => JSON.stringify({ ...d, savedAt: '' });
     if (remote && strip(merged) !== strip({ ...local, tasks: local.tasks })) apply(merged);
+    // Lu avant l'envoi : ce qui change pendant l'envoi partira à la synchro suivante.
+    const sent = JSON.stringify({ ...snapshot(), savedAt: '' });
     if (!remote || strip(merged) !== strip(remote)) await upload(token, id, merged);
     lastRemote = (await findFileMeta(token))?.modifiedTime || '';
-    lastLocal = JSON.stringify({ ...snapshot(), savedAt: '' });
+    lastLocal = sent;
     localStorage.setItem(LAST, new Date().toISOString());
     window.dispatchEvent(new CustomEvent('dayboost:local', { detail: LAST }));
   })().finally(() => {

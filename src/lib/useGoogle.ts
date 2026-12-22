@@ -18,7 +18,6 @@ import {
   renewAccount as renewGoogleAccount,
   renewSilently,
   signIn,
-  signOut,
   storedToken,
   type DriveFile,
   type MailItem,
@@ -26,7 +25,7 @@ import {
 import { useLocalState } from './store';
 import type { Suggestion } from './suggest';
 import { triage, type Verdict } from './ai';
-import { DRIVE_APPDATA, TASKS_KEY, cloudEnabled, syncCloud } from './cloud';
+import { DRIVE_APPDATA, TASKS_KEY, claimDevice, closeAccount, cloudEnabled, linkAccount, syncCloud } from './cloud';
 import { taskThreadId } from './links';
 
 export interface GoogleState {
@@ -52,7 +51,10 @@ export interface GoogleState {
   removeAccount: (email: string) => void;
   connect: () => Promise<void>;
   sync: (interactive?: boolean) => Promise<void>;
-  disconnect: () => void;
+  /** Déconnecte cet appareil et en retire les données du compte (elles restent dans le compte). */
+  disconnect: () => Promise<void>;
+  /** Connexion en cours : on récupère les données du compte. */
+  opening: boolean;
 }
 
 /** Récupère Agenda, Google Tasks, Gmail et Drive, toutes les 15 minutes tant que la session est ouverte. */
@@ -71,12 +73,20 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
   const [connected, setConnected] = useState(() => localStorage.getItem('dayboost.google.connected') === '1');
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
   const busy = useRef(false);
 
   const pull = useCallback(
     async (token: string) => {
       // Chaque service est indépendant : si l'un échoue, les autres s'affichent quand même.
       const errors: string[] = [];
+      // D'abord le compte : un autre compte que celui de cet appareil repart sur ses propres données.
+      if ((await claimDevice(token)) === 'switched') {
+        window.location.reload();
+        return;
+      }
+      await linkAccount(token).catch((e) => errors.push(`Compte DayBoost : ${(e as Error).message}`));
+      setOpening(false);
       const extra = extraAccounts();
       const tasks: Task[] = JSON.parse(localStorage.getItem(TASKS_KEY) || '[]');
       // Conversations liées à une tâche ouverte de cette boîte (sans boîte : le compte principal), hors étoilées.
@@ -109,7 +119,7 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
           await run('IA', () => triage(m, token), setVerdicts);
         }),
         run('Gmail (propositions)', () => fetchMailSuggestions(token), setSuggestions),
-        ...(cloudEnabled() && hasScope(DRIVE_APPDATA) ? [run('Synchro entre appareils', () => syncCloud(token), () => {})] : []),
+        ...(cloudEnabled() && hasScope(DRIVE_APPDATA) ? [run('Compte DayBoost', () => syncCloud(token), () => {})] : []),
         run('Gmail (étoilés)', () => fetchStarred(token), async (st) => {
           // Emails liés à une tâche ouverte mais pas étoilés : suivis aussi.
           const ids = linkedIds(undefined, st);
@@ -143,7 +153,7 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     busy.current = true;
     setSyncing(true);
     try {
-      const token = storedToken() ?? (await renewSilently()) ?? (interactive ? await signIn(true) : null);
+      const token = storedToken() ?? (await renewSilently()) ?? (interactive ? await signIn(true, [DRIVE_APPDATA]) : null);
       if (!token) return;
       setConnected(true);
       await pull(token);
@@ -156,29 +166,29 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
   }, [pull]);
 
   const connect = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
     setError(null);
     setSyncing(true);
     try {
-      const token = await signIn(false);
+      const token = await signIn(false, [DRIVE_APPDATA]);
+      setOpening(true);
       setConnected(true);
       await pull(token);
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      busy.current = false;
+      setOpening(false);
       setSyncing(false);
     }
   }, [pull]);
 
-  const disconnect = useCallback(() => {
-    signOut();
-    setConnected(false);
-    setEvents([]);
-    setMails([]);
-    setFiles([]);
-    setSuggestions([]);
-    setStarred([]);
-    setLinked([]);
-  }, [setEvents, setMails, setFiles, setSuggestions, setStarred, setLinked]);
+  const disconnect = useCallback(async () => {
+    setSyncing(true);
+    await closeAccount(storedToken() ?? (await renewSilently()));
+    window.location.reload();
+  }, []);
 
   // Boîte ajoutée ou renouvelée : on resynchronise tout de suite (avec le compte principal s'il est encore valable).
   const refresh = useCallback(async () => {
@@ -267,5 +277,5 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
-  return { connected, configured: !!configuredClientId(), syncing, lastSync, error, events, mails, files, suggestions, starred, linked, verdicts, accounts, expiredAccounts, addAccount, renewAccount, removeAccount, connect, sync, disconnect };
+  return { connected, configured: !!configuredClientId(), syncing, lastSync, error, events, mails, files, suggestions, starred, linked, verdicts, accounts, expiredAccounts, addAccount, renewAccount, removeAccount, connect, sync, disconnect, opening };
 }
