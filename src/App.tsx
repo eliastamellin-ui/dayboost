@@ -13,10 +13,10 @@ import { BoxPill, type Box } from './components/BoxPill';
 import { Planner } from './components/Planner';
 import { WeekReview } from './components/Review';
 import { searchTasks } from './lib/search';
-import { THEME_LABEL, THEME_SHORT, setThemeMode, themeMode, type ThemeMode } from './lib/theme';
-import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, pushPrefs, pushServer, pushSupported, setPushPrefs, setPushServer, syncPush, testPush, type PushPrefs } from './lib/push';
+import { THEME_KEY, applyTheme, THEME_LABEL, THEME_SHORT, setThemeMode, themeMode, type ThemeMode } from './lib/theme';
+import { DEFAULT_PREFS, PUSH_PREFS_KEY, disablePush, enablePush, needsHomeScreen, pushEnabled, pushPrefs, pushServer, pushSupported, setPushPrefs, setPushServer, syncPush, testPush, type PushPrefs } from './lib/push';
 import { IconDefs } from './components/TaskIcon';
-import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
+import { AI_KEY, aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
 import { ACCOUNT_NAMES_KEY, GMAIL_MODIFY, gmailLinkProps, accountLabel, accountUsedHere, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, hasSilentAccess, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
 import { DEFAULT_MAIL_FILTERS, MAIL_FILTERS_KEY, afterSince, type MailFilters } from './lib/mailFilters';
@@ -769,6 +769,28 @@ export default function App() {
   };
   // Option : les tâches du planning d'un jour passé, pas terminées, reviennent toutes seules au planning d'aujourd'hui.
   const [carryOver, setCarryOver] = useLocalState('dayboost.carryOver', false);
+  // Réglage reçu d'un autre appareil : l'affichage suit.
+  useEffect(() => {
+    const onLocal = (e: Event) => {
+      const key = (e as CustomEvent).detail;
+      if (key === THEME_KEY) {
+        setTheme(themeMode());
+        applyTheme();
+      } else if (key === PUSH_PREFS_KEY) setPrefs(pushPrefs());
+      else if (key === AI_KEY) setAiSaved(!!aiKey());
+    };
+    window.addEventListener('dayboost:local', onLocal);
+    return () => window.removeEventListener('dayboost:local', onLocal);
+  }, []);
+  // Réglage changé ici : il part vers l'autre appareil quelques secondes plus tard.
+  useEffect(() => {
+    if (!cloudOn) return;
+    const id = window.setTimeout(() => {
+      const token = storedToken();
+      if (token && hasScope(DRIVE_APPDATA)) syncCloud(token).catch(() => {});
+    }, 3000);
+    return () => window.clearTimeout(id);
+  }, [cloudOn, theme, prefs, carryOver, aiSaved]);
   const todayKeyNow = todayISO();
   useEffect(() => {
     if (!carryOver) return;
@@ -1157,7 +1179,7 @@ export default function App() {
             <section className="card">
               <h2><label htmlFor="ai-key">Clé IA (Gemini)</label></h2>
               <p className="muted">
-                Sert à trier tes emails : ceux qui sont seulement « pour info » sortent de « À répondre ». La clé reste dans ce navigateur. Pour les emails déjà
+                Sert à trier tes emails : ceux qui sont seulement « pour info » sortent de « À répondre ». La clé est partagée entre tes appareils si la synchro est activée. Pour les emails déjà
                 filtrés, Gemini reçoit l'expéditeur, l'objet et le texte du dernier message (sans pièces jointes ni historique). Crée une clé gratuite sur{' '}
                 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>.
               </p>
@@ -1413,7 +1435,7 @@ export default function App() {
             <section className="card">
               <h2>Synchro entre appareils</h2>
               <p className="muted">
-                Pour avoir les mêmes tâches, le même planning, les mêmes liens, emails ignorés, réglages d'emails et boîtes mail sur ton ordinateur et ton téléphone. Chaque boîte reste à connecter une fois par appareil. Les données passent
+                Pour avoir les mêmes tâches, le même planning, les mêmes liens, emails ignorés, réglages et boîtes mail sur ton ordinateur et ton téléphone. Chaque boîte reste à connecter une fois par appareil. Les données passent
                 par un dossier caché de ton Google Drive, que seul DayBoost peut lire. Active-la d'abord sur l'appareil qui sert de base, puis sur l'autre.
               </p>
               {!g.connected ? (

@@ -2,18 +2,18 @@ import { fetchMessageText, type MailForSummary, type MailItem } from './google';
 
 /**
  * Tri des emails par l'IA (Gemini, clé gratuite Google AI Studio).
- * La clé reste dans ce navigateur. Pour les emails qui restent après le filtrage, on envoie l'expéditeur, l'objet
+ * La clé reste dans ce navigateur (et dans le dossier caché du Drive si la synchro est activée). Pour les emails qui restent après le filtrage, on envoie l'expéditeur, l'objet
  * et le texte du dernier message (sans pièces jointes ni historique cité, coupé vers 2 pages). Chaque email n'est classé qu'une fois.
  */
-const KEY = 'dayboost.aiKey';
+export const AI_KEY = 'dayboost.aiKey';
 const MODEL_KEY = 'dayboost.aiModel';
 const VERDICTS_KEY = 'dayboost.aiVerdicts.v2';
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
-export const aiKey = () => localStorage.getItem(KEY) || '';
+export const aiKey = () => localStorage.getItem(AI_KEY) || '';
 export const setAiKey = (k: string) => {
-  if (k) localStorage.setItem(KEY, k.trim());
-  else localStorage.removeItem(KEY);
+  if (k) localStorage.setItem(AI_KEY, k.trim());
+  else localStorage.removeItem(AI_KEY);
   localStorage.removeItem(MODEL_KEY);
 };
 
