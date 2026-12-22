@@ -1,3 +1,5 @@
+import { AI_KEY } from './ai';
+import { AI_PREF, applyPrefs, localPrefs, mergePrefs, type Prefs } from './syncedPrefs';
 import type { Task } from './types';
 
 /**
@@ -15,8 +17,6 @@ export const DELETED_TASKS = 'dayboost.deletedTasks';
 
 /** Listes partagées entre appareils (on fait l'union) */
 const SETS = ['dayboost.deletedSources', 'dayboost.mails.hidden', 'dayboost.suggestions.handled', 'dayboost.mails.repliesSeen'];
-/** Réglages simples partagés */
-const VALUES = ['dayboost.aiKey'];
 
 interface CloudData {
   version: 1;
@@ -24,7 +24,10 @@ interface CloudData {
   tasks: Task[];
   deletedTasks: Record<string, string>;
   sets: Record<string, string[]>;
+  /** Clé IA, là où les anciennes versions la lisent (les réglages sont maintenant dans `prefs`) */
   values: Record<string, string>;
+  /** Réglages partagés, datés un par un (absent des données écrites par une ancienne version) */
+  prefs?: Prefs;
 }
 
 export const cloudEnabled = () => localStorage.getItem(ENABLED) === '1';
@@ -49,7 +52,12 @@ function write(key: string, value: string | null) {
   window.dispatchEvent(new CustomEvent('dayboost:local', { detail: key }));
 }
 
+const oldValues = (p: Prefs) => ({ [AI_KEY]: String(p[AI_PREF]?.value || '') });
+/** Réglages d'un enregistrement ; écrit par une ancienne version, il n'a que la clé IA. */
+const remotePrefs = (d: CloudData): Prefs => d.prefs || (d.values?.[AI_KEY] ? { [AI_PREF]: { value: d.values[AI_KEY], at: '' } } : {});
+
 function snapshot(): CloudData {
+  const prefs = mergePrefs(localPrefs(), {});
   return {
     version: 1,
     savedAt: new Date().toISOString(),
@@ -57,7 +65,8 @@ function snapshot(): CloudData {
     tasks: read<Task[]>(TASKS_KEY, []).filter((t) => !t.sample),
     deletedTasks: read<Record<string, string>>(DELETED_TASKS, {}),
     sets: Object.fromEntries(SETS.map((k) => [k, read<string[]>(k, [])])),
-    values: Object.fromEntries(VALUES.map((k) => [k, localStorage.getItem(k) || ''])),
+    values: oldValues(prefs),
+    prefs,
   };
 }
 
@@ -67,7 +76,7 @@ function apply(d: CloudData) {
   write(TASKS_KEY, JSON.stringify([...d.tasks, ...samples.filter((s) => !d.deletedTasks[s.id])]));
   write(DELETED_TASKS, JSON.stringify(d.deletedTasks));
   for (const k of SETS) write(k, JSON.stringify(d.sets[k] || []));
-  for (const k of VALUES) if (d.values[k]) write(k, d.values[k]);
+  applyPrefs(remotePrefs(d), write);
 }
 
 export function merge(a: CloudData, b: CloudData): CloudData {
@@ -93,9 +102,8 @@ export function merge(a: CloudData, b: CloudData): CloudData {
   tasks.sort((x, y) => (order.get(x.id) ?? -1) - (order.get(y.id) ?? -1));
   const sets: Record<string, string[]> = {};
   for (const k of SETS) sets[k] = [...new Set([...(a.sets[k] || []), ...(b.sets[k] || [])])].slice(-2000);
-  const values: Record<string, string> = {};
-  for (const k of VALUES) values[k] = a.values[k] || b.values[k] || '';
-  return { version: 1, savedAt: new Date().toISOString(), tasks, deletedTasks, sets, values };
+  const prefs = mergePrefs(remotePrefs(a), remotePrefs(b));
+  return { version: 1, savedAt: new Date().toISOString(), tasks, deletedTasks, sets, values: oldValues(prefs), prefs };
 }
 
 // ---------- Google Drive (dossier caché de l'app) ----------

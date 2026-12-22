@@ -9,7 +9,7 @@ import { addDays, fromISODate, toISODate } from './dates';
 const SERVER_KEY = 'dayboost.pushServer';
 const SUB_KEY = 'dayboost.pushSub';
 const LAST_KEY = 'dayboost.pushLast';
-const PREFS_KEY = 'dayboost.pushPrefs';
+export const PUSH_PREFS_KEY = 'dayboost.pushPrefs';
 
 export interface PushPrefs {
   morning: boolean;
@@ -28,9 +28,9 @@ export const setPushServer = (url: string) => {
   if (u) localStorage.setItem(SERVER_KEY, /^https?:\/\//.test(u) ? u : 'https://' + u);
   else localStorage.removeItem(SERVER_KEY);
 };
-export const pushPrefs = (): PushPrefs => ({ ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') });
+export const pushPrefs = (): PushPrefs => ({ ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PUSH_PREFS_KEY) || '{}') });
 export const setPushPrefs = (p: PushPrefs) => {
-  localStorage.setItem(PREFS_KEY, JSON.stringify(p));
+  localStorage.setItem(PUSH_PREFS_KEY, JSON.stringify(p));
   localStorage.removeItem(LAST_KEY);
 };
 export const pushEnabled = () => !!localStorage.getItem(SUB_KEY) && typeof Notification !== 'undefined' && Notification.permission === 'granted';
