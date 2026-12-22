@@ -1,3 +1,4 @@
+import { applyPrefs, localPrefs, mergePrefs, type Prefs } from './syncedPrefs';
 import type { Task } from './types';
 
 /**
@@ -25,6 +26,8 @@ interface CloudData {
   deletedTasks: Record<string, string>;
   sets: Record<string, string[]>;
   values: Record<string, string>;
+  /** Emails affichés, autres boîtes et leurs noms (absent des données écrites par une ancienne version) */
+  prefs?: Prefs;
 }
 
 export const cloudEnabled = () => localStorage.getItem(ENABLED) === '1';
@@ -58,6 +61,7 @@ function snapshot(): CloudData {
     deletedTasks: read<Record<string, string>>(DELETED_TASKS, {}),
     sets: Object.fromEntries(SETS.map((k) => [k, read<string[]>(k, [])])),
     values: Object.fromEntries(VALUES.map((k) => [k, localStorage.getItem(k) || ''])),
+    prefs: mergePrefs(localPrefs(), {}),
   };
 }
 
@@ -68,6 +72,7 @@ function apply(d: CloudData) {
   write(DELETED_TASKS, JSON.stringify(d.deletedTasks));
   for (const k of SETS) write(k, JSON.stringify(d.sets[k] || []));
   for (const k of VALUES) if (d.values[k]) write(k, d.values[k]);
+  applyPrefs(d.prefs || {}, write);
 }
 
 export function merge(a: CloudData, b: CloudData): CloudData {
@@ -95,7 +100,7 @@ export function merge(a: CloudData, b: CloudData): CloudData {
   for (const k of SETS) sets[k] = [...new Set([...(a.sets[k] || []), ...(b.sets[k] || [])])].slice(-2000);
   const values: Record<string, string> = {};
   for (const k of VALUES) values[k] = a.values[k] || b.values[k] || '';
-  return { version: 1, savedAt: new Date().toISOString(), tasks, deletedTasks, sets, values };
+  return { version: 1, savedAt: new Date().toISOString(), tasks, deletedTasks, sets, values, prefs: mergePrefs(a.prefs || {}, b.prefs || {}) };
 }
 
 // ---------- Google Drive (dossier caché de l'app) ----------

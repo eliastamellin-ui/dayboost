@@ -229,6 +229,18 @@ export function useGoogle(mergeGoogleTasks: (t: Task[]) => number): GoogleState 
     [setAccounts, setStarred, setLinked],
   );
 
+  // Boîte retirée sur un autre appareil : son accès et ses emails partent d'ici aussi.
+  const prevAccounts = useRef(accounts);
+  useEffect(() => {
+    const gone = prevAccounts.current.filter((a) => !accounts.includes(a));
+    prevAccounts.current = accounts;
+    if (!gone.length) return;
+    gone.forEach(removeGoogleAccount);
+    const stays = (m: MailItem) => !m.account || !gone.includes(m.account);
+    setStarred((s) => s.filter(stays));
+    setLinked((s) => s.filter(stays));
+  }, [accounts, setStarred, setLinked]);
+
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const expiredAccounts = useMemo(() => accounts.filter((a) => !accountToken(a)), [accounts, tokenTick, syncing]);
 

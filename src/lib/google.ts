@@ -312,6 +312,9 @@ export function accountToken(account?: string): string | null {
   return g && Date.now() < g.exp - 60_000 ? g.token : null;
 }
 
+/** Cette boîte a-t-elle déjà été connectée sur cet appareil ? (la liste des boîtes vient aussi de tes autres appareils) */
+export const accountUsedHere = (account: string) => !!readGranted(accountTokenKey(account)) || hasSilentAccess(account);
+
 export function accountHasScope(account: string | undefined, scope: string): boolean {
   if (!account) return hasScope(scope);
   return (readGranted(accountTokenKey(account))?.scope || '').split(' ').includes(scope);

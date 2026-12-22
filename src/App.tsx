@@ -18,7 +18,7 @@ import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, p
 import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
-import { ACCOUNT_NAMES_KEY, GMAIL_MODIFY, gmailLinkProps, accountLabel, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, hasSilentAccess, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
+import { ACCOUNT_NAMES_KEY, GMAIL_MODIFY, gmailLinkProps, accountLabel, accountUsedHere, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, hasSilentAccess, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
 import { DEFAULT_MAIL_FILTERS, MAIL_FILTERS_KEY, afterSince, type MailFilters } from './lib/mailFilters';
 import { LINKED_KNOWN, SEEN_KEY, clearReplyNotifications, isNewReply, notifyReplies, replyKey } from './lib/replies';
 
@@ -149,6 +149,7 @@ function SuggestionBoard({ items, onTask, onDone }: { items: Suggestion[]; onTas
 
 function StarredBoard({
   mails,
+  since,
   tasks,
   onTask,
   onLink,
@@ -162,6 +163,8 @@ function StarredBoard({
   /** Boîte d'un email (nom court et couleur), quand plusieurs boîtes sont connectées */
   boxOf: (account?: string) => Box | null;
   mails: MailItem[];
+  /** Date de début choisie dans Réglages (vide : pas de limite) */
+  since: string;
   tasks: Task[];
   seen: string[];
   onSeen: (m: MailItem) => void;
@@ -204,7 +207,13 @@ function StarredBoard({
         </span>
       </h2>
       <div className="board-table">
-        {mails.length === 0 && <p className="board-empty">Mets une étoile sur un email dans Gmail pour le retrouver ici.</p>}
+        {mails.length === 0 && (
+          <p className="board-empty">
+            {since
+              ? `Aucun email étoilé depuis le ${fromISODate(since).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}, ta date de début (Réglages › Emails affichés).`
+              : 'Mets une étoile sur un email dans Gmail pour le retrouver ici.'}
+          </p>
+        )}
         {mails.length > 0 && todo.length === 0 && withReply.length === 0 && <p className="board-empty">Tous tes emails étoilés ont déjà une tâche.</p>}
         {[...withReply, ...todo, ...(showLinked ? linked : [])].map((m) => {
           const task = taskForThread(tasks, m.threadId);
@@ -468,13 +477,16 @@ export default function App() {
   // Les listes déjà chargées sont filtrées tout de suite ; une synchro suit pour aller chercher ce qui manque.
   const mailFiltersJson = JSON.stringify(mailF);
   const firstFilters = useRef(mailFiltersJson);
-  const { connected: gConnected, sync: gSync } = g;
+  const { connected: gConnected, sync: gSync, syncing: gSyncing } = g;
   useEffect(() => {
-    if (mailFiltersJson === firstFilters.current || !gConnected) return;
-    firstFilters.current = mailFiltersJson;
-    const t = setTimeout(() => void gSync(false), 1200);
+    // Une synchro en cours a pu partir avec les anciens réglages : on attend qu'elle finisse pour en relancer une.
+    if (mailFiltersJson === firstFilters.current || !gConnected || gSyncing) return;
+    const t = setTimeout(() => {
+      firstFilters.current = mailFiltersJson;
+      void gSync(false);
+    }, 1200);
     return () => clearTimeout(t);
-  }, [mailFiltersJson, gConnected, gSync]);
+  }, [mailFiltersJson, gConnected, gSync, gSyncing]);
   // Propositions déjà acceptées ou ignorées : on ne les remontre pas.
   const [handled, setHandled] = useLocalState<string[]>('dayboost.suggestions.handled', []);
   const suggestions = useMemo(() => {
@@ -587,7 +599,7 @@ export default function App() {
     };
     const id = window.setTimeout(go, 3000);
     return () => window.clearTimeout(id);
-  }, [cloudOn, tasks, handled, hiddenMails, repliesSeen]);
+  }, [cloudOn, tasks, handled, hiddenMails, repliesSeen, mailFiltersJson, g.accounts, accountNames]);
   // Récupère les changements de l'autre appareil : toutes les 30 s tant que l'app est à l'écran, et dès qu'on y revient.
   useEffect(() => {
     if (!cloudOn) return;
@@ -630,7 +642,7 @@ export default function App() {
         if (due('dayboost.google.autoRenewAt')) void g.sync();
         return;
       }
-      const acc = g.expiredAccounts.find((a) => hasSilentAccess(a) || due(`dayboost.google.autoRenewAt:${a}`));
+      const acc = g.expiredAccounts.find((a) => hasSilentAccess(a) || (accountUsedHere(a) && due(`dayboost.google.autoRenewAt:${a}`)));
       if (acc) void g.renewAccount(acc).catch(() => {});
     };
     window.addEventListener('pointerdown', onTouch, true);
@@ -884,7 +896,9 @@ export default function App() {
         )}
         {g.connected && storedToken() && g.expiredAccounts.length > 0 && !g.syncing && (
           <p className="banner">
-            L'accès à {g.expiredAccounts.length > 1 ? 'tes autres boîtes a' : `ta boîte ${accountLabel(g.expiredAccounts[0], accountNames)} a`} expiré.{' '}
+            {g.expiredAccounts.length > 1
+              ? 'Certaines de tes boîtes ne sont pas connectées sur cet appareil : leurs emails peuvent manquer.'
+              : `Ta boîte ${accountLabel(g.expiredAccounts[0], accountNames)} n'est pas connectée sur cet appareil : ses emails peuvent manquer.`}{' '}
             {g.expiredAccounts.map((a) => (
               <button key={a} type="button" className="link-btn" onClick={() => void g.renewAccount(a).catch(() => {})}>
                 Reconnecter{g.expiredAccounts.length > 1 ? ` ${accountLabel(a, accountNames)}` : ''}
@@ -916,6 +930,7 @@ export default function App() {
           ))}
         {g.connected && mailF.starred && <StarredBoard
             mails={starredShown}
+            since={mailF.since}
             tasks={tasks}
             onTask={starredToTask}
             onLink={linkStarred}
@@ -1110,7 +1125,7 @@ export default function App() {
                               });
                             }}
                           />
-                          {a && <span className={`chip ${expired ? '' : 'ok'}`}>{expired ? 'Accès expiré' : 'Connectée'}</span>}
+                          {a && <span className={`chip ${expired ? '' : 'ok'}`}>{expired ? 'À connecter ici' : 'Connectée'}</span>}
                           {a && expired && (
                             <button type="button" className="btn btn-sm" onClick={() => void g.renewAccount(a).catch((e) => setAccountMsg((e as Error).message))}>
                               Reconnecter
@@ -1398,7 +1413,7 @@ export default function App() {
             <section className="card">
               <h2>Synchro entre appareils</h2>
               <p className="muted">
-                Pour avoir les mêmes tâches, le même planning, les mêmes liens et emails ignorés sur ton ordinateur et ton téléphone. Les données passent
+                Pour avoir les mêmes tâches, le même planning, les mêmes liens, emails ignorés, réglages d'emails et boîtes mail sur ton ordinateur et ton téléphone. Chaque boîte reste à connecter une fois par appareil. Les données passent
                 par un dossier caché de ton Google Drive, que seul DayBoost peut lire. Active-la d'abord sur l'appareil qui sert de base, puis sur l'autre.
               </p>
               {!g.connected ? (
