@@ -27,7 +27,7 @@ Les clés de signature (VAPID) sont créées toutes seules au premier appel : ri
 
 - `POST /google/code` `{ code, key? }` : échange le code de la fenêtre Google, garde l'accès permanent, renvoie un jeton et une clé
 - `POST /google/token` `{ key }` : nouveau jeton Google sans fenêtre
-- `POST /google/forget` `{ key }` : oublie (et révoque) cet accès
+- `POST /google/forget` `{ key, revoke? }` : oublie cet accès, et le révoque chez Google sauf si `revoke` vaut `false`
 
 ## Reconnexion Google sans fenêtre (facultatif)
 

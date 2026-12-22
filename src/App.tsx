@@ -15,10 +15,11 @@ import { WeekReview } from './components/Review';
 import { searchTasks } from './lib/search';
 import { THEME_LABEL, THEME_SHORT, setThemeMode, themeMode, type ThemeMode } from './lib/theme';
 import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, pushPrefs, pushServer, pushSupported, setPushPrefs, setPushServer, syncPush, testPush, type PushPrefs } from './lib/push';
+import { Welcome } from './components/Welcome';
 import { IconDefs } from './components/TaskIcon';
 import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
-import { DRIVE_APPDATA, cloudEnabled, cloudLastSync, disableCloud, enableCloud, remoteInfo, syncCloud } from './lib/cloud';
-import { ACCOUNT_NAMES_KEY, GMAIL_MODIFY, gmailLinkProps, accountLabel, accountUsedHere, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, hasSilentAccess, signIn, storedToken, tokenFor, type MailItem } from './lib/google';
+import { DRIVE_APPDATA, ENABLED, OWNER, accountOwner, cloudEnabled, cloudLastSync, syncCloud } from './lib/cloud';
+import { ACCOUNT_NAMES_KEY, GMAIL_MODIFY, gmailLinkProps, accountLabel, accountUsedHere, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, hasSilentAccess, storedToken, tokenFor, type MailItem } from './lib/google';
 import { DEFAULT_MAIL_FILTERS, MAIL_FILTERS_KEY, afterSince, type MailFilters } from './lib/mailFilters';
 import { LINKED_KNOWN, SEEN_KEY, clearReplyNotifications, isNewReply, notifyReplies, replyKey } from './lib/replies';
 
@@ -389,57 +390,24 @@ export default function App() {
   // Réglages : liste de rubriques (sur téléphone, une rubrique à la fois avec retour).
   const [settingsTab, setSettingsTab] = useState<SettingsId | null>(null);
   const [clientId, setClientId] = useState(configuredClientId());
-  // Synchro entre appareils (Google Drive, dossier caché de l'app)
+  // Compte DayBoost : les données suivent l'adresse Google, pas l'appareil.
   const [cloudOn, setCloudOn] = useState(cloudEnabled);
   const [, setCloudTick] = useState(0);
-  const [cloudMsg, setCloudMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [cloudChoice, setCloudChoice] = useState<{ token: string; tasks: number; savedAt?: string } | null>(null);
-  const [cloudBusy, setCloudBusy] = useState(false);
-  const cloudToken = async () => (hasScope(DRIVE_APPDATA) && storedToken() ? storedToken()! : await signIn(false, [DRIVE_APPDATA]));
-  const startCloud = async () => {
-    setCloudMsg(null);
-    setCloudBusy(true);
-    try {
-      const token = await cloudToken();
-      const info = await remoteInfo(token);
-      if (!info.exists) {
-        await enableCloud(token, 'upload');
-        setCloudOn(true);
-        setCloudMsg({ ok: true, text: "Synchro activée. Les données de cet appareil servent de base : active maintenant la synchro sur ton autre appareil." });
-      } else {
-        setCloudChoice({ token, tasks: info.tasks, savedAt: info.savedAt });
-      }
-    } catch (e) {
-      setCloudMsg({ ok: false, text: (e as Error).message });
-    } finally {
-      setCloudBusy(false);
-    }
-  };
-  const chooseCloud = async (mode: 'upload' | 'download') => {
-    if (!cloudChoice) return;
-    setCloudBusy(true);
-    try {
-      await enableCloud(cloudChoice.token, mode);
-      setCloudOn(true);
-      setCloudChoice(null);
-      setCloudMsg({ ok: true, text: mode === 'download' ? 'Synchro activée : cet appareil a repris les données de ton autre appareil.' : 'Synchro activée : les données de cet appareil servent de base.' });
-    } catch (e) {
-      setCloudMsg({ ok: false, text: (e as Error).message });
-    } finally {
-      setCloudBusy(false);
-    }
-  };
-  const syncNow = async () => {
-    setCloudBusy(true);
-    try {
-      await syncCloud(await cloudToken());
-      setCloudMsg({ ok: true, text: 'Synchronisé.' });
-    } catch (e) {
-      setCloudMsg({ ok: false, text: (e as Error).message });
-    } finally {
-      setCloudBusy(false);
-    }
-  };
+  const [noAccount, setNoAccount] = useLocalState('dayboost.noAccount', false);
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    const onLocal = (e: Event) => (e as CustomEvent).detail === ENABLED && setCloudOn(cloudEnabled());
+    // Déconnexion ou changement de compte dans un autre onglet.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === OWNER && e.oldValue && e.newValue !== e.oldValue) window.location.reload();
+    };
+    window.addEventListener('dayboost:local', onLocal);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('dayboost:local', onLocal);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
   const [accountMsg, setAccountMsg] = useState<string | null>(null);
   // Nom court de chaque boîte (« Karma », « Ouiliving », « Elias »), affiché en pastille dès qu'il y a plusieurs boîtes.
   const [accountNames, setAccountNames] = useLocalState<AccountNames>(ACCOUNT_NAMES_KEY, {});
@@ -845,7 +813,7 @@ export default function App() {
 
   const panel: SettingsId = settingsTab ?? 'comptes';
   const settingsStatus: Record<SettingsId, string> = {
-    comptes: [g.connected ? 'Google connecté' : 'Google non connecté', ...(g.accounts.length ? [`${g.accounts.length} autre${g.accounts.length > 1 ? 's' : ''} boîte${g.accounts.length > 1 ? 's' : ''}`] : []), aiSaved ? 'Gemini prêt' : 'Gemini sans clé'].join(' · '),
+    comptes: [g.connected ? accountOwner() || 'Connecté' : 'Non connecté', ...(g.accounts.length ? [`${g.accounts.length} autre${g.accounts.length > 1 ? 's' : ''} boîte${g.accounts.length > 1 ? 's' : ''}`] : []), aiSaved ? 'Gemini prêt' : 'Gemini sans clé'].join(' · '),
     emails: [
       `${[mailF.starred, mailF.suggestions, mailF.toReply, mailF.waiting].filter(Boolean).length} liste${[mailF.starred, mailF.suggestions, mailF.toReply, mailF.waiting].filter(Boolean).length > 1 ? 's' : ''} sur 4`,
       mailF.since ? `depuis le ${fromISODate(mailF.since).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'sans date de début',
@@ -853,7 +821,7 @@ export default function App() {
     notifications: pushOn ? 'Activées sur cet appareil' : 'Désactivées',
     planning: carryOver ? 'Report automatique activé' : 'Report automatique désactivé',
     apparence: THEME_SHORT[theme],
-    donnees: [cloudOn ? 'Synchro activée' : 'Synchro désactivée', `${tasks.length} tâches`].join(' · '),
+    donnees: [cloudOn ? 'Dans ton compte' : 'Sur cet appareil seulement', `${tasks.length} tâches`].join(' · '),
   };
   let content: React.ReactNode;
   if (view === 'jour') {
@@ -886,6 +854,18 @@ export default function App() {
           <p className="banner">
             Ce sont des tâches d'exemple pour découvrir l'app.{' '}
             <button type="button" className="link-btn" onClick={removeSamples}>Les effacer</button>
+          </p>
+        )}
+        {!g.connected && !!clientId && (
+          <p className="banner">
+            Tes tâches sont seulement sur cet appareil.{' '}
+            <button type="button" className="link-btn" onClick={() => void g.connect()}>Me connecter</button> pour les retrouver partout.
+          </p>
+        )}
+        {g.connected && !cloudOn && !g.syncing && (
+          <p className="banner">
+            Tes tâches et tes réglages ne sont pas encore dans ton compte.{' '}
+            <button type="button" className="link-btn" onClick={() => void g.connect()}>Les y mettre</button>
           </p>
         )}
         {g.connected && !storedToken() && !g.syncing && (
@@ -1068,23 +1048,50 @@ export default function App() {
             {panel === 'comptes' && (
               <>
             <section className="card">
-              <h2>Compte Google</h2>
-              <p>
-                DayBoost lit ton <strong>Agenda</strong>, tes <strong>Google Tasks</strong> et tes <strong>emails Gmail</strong> (pour repérer ceux qui attendent
-                une réponse). Rien n'est modifié dans ton compte, sauf quand tu cliques sur « Archiver » ou « Retirer l'étoile ».
-              </p>
+              <h2>Ton compte DayBoost</h2>
               {g.connected ? (
-                <div className="row-gap">
-                  <span className="chip ok">Connecté</span>
-                  {g.lastSync && <span className="muted">Dernière synchro : {new Date(g.lastSync).toLocaleString('fr-FR')}</span>}
-                  <button type="button" className="btn" onClick={() => void g.sync()} disabled={g.syncing}>{g.syncing ? 'Synchronisation…' : 'Synchroniser maintenant'}</button>
-                  <button type="button" className="btn btn-ghost-danger" onClick={g.disconnect}>Déconnecter</button>
-                </div>
+                <>
+                  <p>
+                    <strong>{accountOwner() || 'Connecté'}</strong>
+                  </p>
+                  <p className="muted">
+                    {cloudOn
+                      ? 'Connecte-toi avec cette adresse sur ton téléphone et ton ordinateur : tu y retrouves les mêmes tâches et les mêmes réglages.'
+                      : "Tes tâches et tes réglages sont encore seulement sur cet appareil. Il manque ton accord pour les garder dans ton Google Drive."}
+                  </p>
+                  <div className="row-gap">
+                    {cloudOn ? (
+                      <button type="button" className="btn" onClick={() => void g.sync()} disabled={g.syncing}>{g.syncing ? 'Synchronisation…' : 'Synchroniser maintenant'}</button>
+                    ) : (
+                      <button type="button" className="btn btn-primary" onClick={() => void g.connect()} disabled={g.syncing}>Les mettre dans mon compte</button>
+                    )}
+                    {!leaving && <button type="button" className="btn btn-ghost-danger" onClick={() => setLeaving(true)}>Me déconnecter</button>}
+                  </div>
+                  {leaving && (
+                    <div className="cloud-choice">
+                      <p>
+                        {cloudOn
+                          ? 'Tes tâches et tes réglages seront retirés de cet appareil. Ils restent dans ton compte et reviennent dès que tu te reconnectes.'
+                          : 'Tes tâches restent sur cet appareil. Ton agenda et tes emails ne s\'y afficheront plus.'}
+                      </p>
+                      <div className="row-gap">
+                        <button type="button" className="btn btn-danger" disabled={g.syncing} onClick={() => void g.disconnect()}>Me déconnecter</button>
+                        <button type="button" className="btn" onClick={() => setLeaving(false)}>Annuler</button>
+                      </div>
+                    </div>
+                  )}
+                </>
               ) : (
-                <button type="button" className="btn btn-primary" onClick={() => void g.connect()} disabled={!clientId || g.syncing}>
-                  Se connecter avec Google
-                </button>
+                <>
+                  <p className="muted">Connecte-toi avec ton adresse Google pour retrouver tes tâches et tes réglages sur tous tes appareils.</p>
+                  <button type="button" className="btn btn-primary" onClick={() => void g.connect()} disabled={!clientId || g.syncing}>
+                    Continuer avec Google
+                  </button>
+                </>
               )}
+              <p className="muted small">
+                DayBoost lit ton agenda, tes Google Tasks et tes emails Gmail. Rien n'y est modifié, sauf quand tu cliques sur « Archiver » ou « Retirer l'étoile ».
+              </p>
               {g.error && <p className="banner banner-error" role="alert">{g.error}</p>}
             </section>
             <section className="card">
@@ -1157,7 +1164,7 @@ export default function App() {
             <section className="card">
               <h2><label htmlFor="ai-key">Clé IA (Gemini)</label></h2>
               <p className="muted">
-                Sert à trier tes emails : ceux qui sont seulement « pour info » sortent de « À répondre ». La clé reste dans ce navigateur. Pour les emails déjà
+                Sert à trier tes emails : ceux qui sont seulement « pour info » sortent de « À répondre ». La clé est gardée avec tes réglages, dans ton compte. Pour les emails déjà
                 filtrés, Gemini reçoit l'expéditeur, l'objet et le texte du dernier message (sans pièces jointes ni historique). Crée une clé gratuite sur{' '}
                 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>.
               </p>
@@ -1411,60 +1418,27 @@ export default function App() {
             {panel === 'donnees' && (
               <>
             <section className="card">
-              <h2>Synchro entre appareils</h2>
-              <p className="muted">
-                Pour avoir les mêmes tâches, le même planning, les mêmes liens, emails ignorés, réglages d'emails et boîtes mail sur ton ordinateur et ton téléphone. Chaque boîte reste à connecter une fois par appareil. Les données passent
-                par un dossier caché de ton Google Drive, que seul DayBoost peut lire. Active-la d'abord sur l'appareil qui sert de base, puis sur l'autre.
-              </p>
-              {!g.connected ? (
-                <p className="muted small">Connecte d'abord ton compte Google ci-dessus.</p>
-              ) : cloudChoice ? (
-                <div className="cloud-choice">
-                  <p>
-                    <strong>Des données DayBoost existent déjà dans ton Drive</strong> ({cloudChoice.tasks} tâche{cloudChoice.tasks > 1 ? 's' : ''}
-                    {cloudChoice.savedAt ? `, enregistrées le ${new Date(cloudChoice.savedAt).toLocaleString('fr-FR')}` : ''}). Que fait cet appareil ?
+              <h2>Où sont tes données</h2>
+              {cloudOn ? (
+                <>
+                  <p>Tes tâches et tes réglages sont dans ton compte <strong>{accountOwner()}</strong>.</p>
+                  <p className="muted">
+                    Ils sont gardés dans un dossier caché de ton Google Drive, que seul DayBoost peut lire.
+                    {cloudLastSync() && ` Dernière synchro : ${new Date(cloudLastSync()!).toLocaleString('fr-FR')}.`}
                   </p>
-                  <div className="row-gap">
-                    <button type="button" className="btn btn-primary" disabled={cloudBusy} onClick={() => void chooseCloud('download')}>
-                      Reprendre les données du Drive
-                    </button>
-                    <button type="button" className="btn" disabled={cloudBusy} onClick={() => void chooseCloud('upload')}>
-                      Garder celles de cet appareil
-                    </button>
-                    <button type="button" className="btn btn-quiet" onClick={() => setCloudChoice(null)}>Annuler</button>
-                  </div>
-                  <p className="muted small">
-                    « Reprendre » remplace les tâches de cet appareil par celles de ton autre appareil (à choisir sur ton téléphone). « Garder » fait
-                    l'inverse : cet appareil devient la base.
-                  </p>
-                </div>
-              ) : cloudOn ? (
-                <div className="row-gap">
-                  <span className="chip ok">Synchro activée</span>
-                  {cloudLastSync() && <span className="muted">Dernière synchro : {new Date(cloudLastSync()!).toLocaleString('fr-FR')}</span>}
-                  <button type="button" className="btn" disabled={cloudBusy} onClick={() => void syncNow()}>{cloudBusy ? 'Synchro…' : 'Synchroniser maintenant'}</button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost-danger"
-                    onClick={() => {
-                      disableCloud();
-                      setCloudOn(false);
-                      setCloudMsg(null);
-                    }}
-                  >
-                    Désactiver
-                  </button>
-                </div>
+                </>
               ) : (
-                <button type="button" className="btn btn-primary" disabled={cloudBusy} onClick={() => void startCloud()}>
-                  {cloudBusy ? 'Activation…' : 'Activer la synchro'}
-                </button>
+                <>
+                  <p>Tes tâches et tes réglages sont seulement sur cet appareil.</p>
+                  <button type="button" className="btn btn-primary" onClick={() => void g.connect()} disabled={!clientId || g.syncing}>
+                    {g.connected ? 'Les mettre dans mon compte' : 'Continuer avec Google'}
+                  </button>
+                </>
               )}
-              {cloudMsg && <p className={cloudMsg.ok ? 'muted small' : 'banner banner-error'} role="status">{cloudMsg.text}</p>}
             </section>
             <section className="card">
               <h2>Données</h2>
-              <p className="muted">{tasks.length} tâches enregistrées sur cet appareil.</p>
+              <p className="muted">{tasks.length} tâches.</p>
               {hasSamples && <button type="button" className="btn" onClick={removeSamples}>Effacer les tâches d'exemple</button>}
             </section>
               </>
@@ -1474,6 +1448,10 @@ export default function App() {
       </>
     );
   }
+
+  // Première ouverture : on propose le compte. Un appareil qui a déjà ses tâches garde l'app ouverte, avec un bandeau.
+  if (clientId && (g.opening || (!g.connected && !noAccount && !tasks.some((t) => !t.sample))))
+    return <Welcome busy={g.syncing} opening={g.opening} error={g.error} onConnect={() => void g.connect()} onSkip={() => setNoAccount(true)} />;
 
   return (
     <div className="app">

@@ -258,19 +258,25 @@ export async function renewSilently(account?: string): Promise<string | null> {
   return g.token;
 }
 
-/** Le serveur oublie l'accès permanent de cette boîte. */
-function forgetSilentAccess(account?: string) {
+/** Le serveur oublie l'accès permanent de cette boîte. `revoke` : le retire aussi chez Google, donc sur tous tes appareils. */
+function forgetSilentAccess(account?: string, revoke = true) {
   const key = localStorage.getItem(refreshKeyName(account));
   localStorage.removeItem(refreshKeyName(account));
-  if (key && pushServer()) void postServer('/google/forget', { key }).catch(() => {});
+  if (key && pushServer()) void postServer('/google/forget', { key, revoke }).catch(() => {});
 }
 
+/** Déconnecte cet appareil seulement : l'accord donné à Google reste valable pour tes autres appareils. */
 export function signOut() {
-  const t = storedToken();
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem('dayboost.google.connected');
-  forgetSilentAccess();
-  if (t && window.google) window.google.accounts.oauth2.revoke(t);
+  forgetSilentAccess(undefined, false);
+  for (const a of extraAccounts()) forgetSilentAccess(a, false);
+}
+
+/** Prépare la fenêtre Google à l'avance : ouverte sans attendre au clic, elle n'est pas bloquée par le navigateur. */
+export function prepareSignIn() {
+  void loadScript().catch(() => {});
+  void serverHasGoogle();
 }
 
 // ---------- Autres boîtes Gmail ----------
@@ -439,7 +445,7 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
     waiting.shift()?.();
   }
 }
-async function api<T>(token: string, url: string, init?: { method: string; body: unknown }): Promise<T> {
+export async function api<T>(token: string, url: string, init?: { method: string; body: unknown }): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const res = await slot(() =>
       fetch(url, {

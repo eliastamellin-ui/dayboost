@@ -164,7 +164,7 @@ async function googleToken(params: Record<string, string>): Promise<GoogleToken>
 const randomKey = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 /** Routes /google/… : échange du code de la fenêtre Google, puis nouveaux jetons sans fenêtre. */
-async function google(path: string, body: { code?: string; key?: string }, env: Env, hub: DurableObjectStub<Hub>, json: (d: unknown, s?: number) => Response) {
+async function google(path: string, body: { code?: string; key?: string; revoke?: boolean }, env: Env, hub: DurableObjectStub<Hub>, json: (d: unknown, s?: number) => Response) {
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return json({ error: 'not configured' }, 501);
   const creds = { client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET };
   const key = typeof body.key === 'string' && /^[0-9a-f]{64}$/.test(body.key) ? body.key : '';
@@ -195,7 +195,8 @@ async function google(path: string, body: { code?: string; key?: string }, env: 
   if (path === '/google/forget') {
     const refresh = await hub.getRefresh(key);
     await hub.forgetRefresh(key);
-    if (refresh) await fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(refresh), { method: 'POST' }).catch(() => {});
+    // Déconnexion d'un seul appareil (revoke: false) : Google garde l'accord, sinon tous les autres seraient déconnectés.
+    if (refresh && body.revoke !== false) await fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(refresh), { method: 'POST' }).catch(() => {});
     return json({ ok: true });
   }
   return json({ error: 'not found' }, 404);
@@ -223,7 +224,7 @@ export default {
     if (request.method !== 'POST') return json({ error: 'not found' }, 404);
     if (!allowed.includes(origin)) return json({ error: 'origin not allowed' }, 403);
     if (Number(request.headers.get('Content-Length') || 0) > 200_000) return json({ error: 'too large' }, 413);
-    const body = (await request.json().catch(() => null)) as { subscription?: unknown; items?: Item[]; code?: string; key?: string } | null;
+    const body = (await request.json().catch(() => null)) as { subscription?: unknown; items?: Item[]; code?: string; key?: string; revoke?: boolean } | null;
     if (body && path.startsWith('/google/')) return google(path, body, env, hub, json);
     if (!body || !validSub(body.subscription)) return json({ error: 'bad subscription' }, 400);
 

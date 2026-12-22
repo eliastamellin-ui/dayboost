@@ -612,3 +612,12 @@ a { color: var(--primary-ink); }
 .mail-account.tone-2 { background: color-mix(in srgb, var(--logo-mint) 22%, transparent); color: color-mix(in srgb, var(--logo-mint) 55%, var(--ink)); }
 .mail-account.tone-3 { background: color-mix(in srgb, var(--logo-violet) 16%, transparent); color: var(--logo-violet); }
 .account-name { flex: 0 1 130px; min-width: 90px; height: 34px; }
+
+/* ---------- Écran de connexion ---------- */
+.welcome {
+  min-height: 100vh; min-height: 100dvh; max-width: 380px; margin: 0 auto; padding: 32px 24px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center;
+}
+.welcome h1 { margin: 0; font-family: var(--font-display); font-size: 40px; line-height: 1; font-weight: 800; letter-spacing: -0.03em; }
+.welcome p { margin: 0; line-height: 1.5; }
+.welcome .btn { width: 100%; min-height: 48px; }
