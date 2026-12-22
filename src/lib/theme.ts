@@ -3,7 +3,7 @@
  * « heure » (par défaut) : clair en journée, sombre le soir et la nuit, quel que soit le réglage du téléphone.
  */
 export type ThemeMode = 'heure' | 'systeme' | 'clair' | 'sombre';
-const KEY = 'dayboost.theme';
+export const THEME_KEY = 'dayboost.theme';
 export const DAY_START = 7; // 7 h
 export const DAY_END = 20; // 20 h
 
@@ -22,7 +22,7 @@ export const THEME_SHORT: Record<ThemeMode, string> = {
 };
 
 export const themeMode = (): ThemeMode => {
-  const v = localStorage.getItem(KEY);
+  const v = localStorage.getItem(THEME_KEY);
   return v === 'systeme' || v === 'clair' || v === 'sombre' ? v : 'heure';
 };
 
@@ -41,7 +41,7 @@ export function applyTheme(mode = themeMode()) {
 }
 
 export function setThemeMode(mode: ThemeMode) {
-  localStorage.setItem(KEY, mode);
+  localStorage.setItem(THEME_KEY, mode);
   applyTheme(mode);
 }
 

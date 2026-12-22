@@ -13,11 +13,11 @@ import { BoxPill, type Box } from './components/BoxPill';
 import { Planner } from './components/Planner';
 import { WeekReview } from './components/Review';
 import { searchTasks } from './lib/search';
-import { THEME_LABEL, THEME_SHORT, setThemeMode, themeMode, type ThemeMode } from './lib/theme';
-import { DEFAULT_PREFS, disablePush, enablePush, needsHomeScreen, pushEnabled, pushPrefs, pushServer, pushSupported, setPushPrefs, setPushServer, syncPush, testPush, type PushPrefs } from './lib/push';
 import { Welcome } from './components/Welcome';
+import { THEME_KEY, applyTheme, THEME_LABEL, THEME_SHORT, setThemeMode, themeMode, type ThemeMode } from './lib/theme';
+import { DEFAULT_PREFS, PUSH_PREFS_KEY, disablePush, enablePush, needsHomeScreen, pushEnabled, pushPrefs, pushServer, pushSupported, setPushPrefs, setPushServer, syncPush, testPush, type PushPrefs } from './lib/push';
 import { IconDefs } from './components/TaskIcon';
-import { aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
+import { AI_KEY, aiKey, setAiKey, taskFromMail, testKey, type MailTask, type Verdict } from './lib/ai';
 import { DRIVE_APPDATA, ENABLED, OWNER, accountOwner, cloudEnabled, cloudLastSync, syncCloud } from './lib/cloud';
 import { ACCOUNT_NAMES_KEY, GMAIL_MODIFY, gmailLinkProps, accountLabel, accountUsedHere, defaultAccountName, mainEmail, type AccountNames, archiveThread, configuredClientId, fetchMailAnyAccount, hasScope, hasSilentAccess, storedToken, tokenFor, type MailItem } from './lib/google';
 import { DEFAULT_MAIL_FILTERS, MAIL_FILTERS_KEY, afterSince, type MailFilters } from './lib/mailFilters';
@@ -737,6 +737,28 @@ export default function App() {
   };
   // Option : les tâches du planning d'un jour passé, pas terminées, reviennent toutes seules au planning d'aujourd'hui.
   const [carryOver, setCarryOver] = useLocalState('dayboost.carryOver', false);
+  // Réglage reçu d'un autre appareil : l'affichage suit.
+  useEffect(() => {
+    const onLocal = (e: Event) => {
+      const key = (e as CustomEvent).detail;
+      if (key === THEME_KEY) {
+        setTheme(themeMode());
+        applyTheme();
+      } else if (key === PUSH_PREFS_KEY) setPrefs(pushPrefs());
+      else if (key === AI_KEY) setAiSaved(!!aiKey());
+    };
+    window.addEventListener('dayboost:local', onLocal);
+    return () => window.removeEventListener('dayboost:local', onLocal);
+  }, []);
+  // Réglage changé ici : il part vers l'autre appareil quelques secondes plus tard.
+  useEffect(() => {
+    if (!cloudOn) return;
+    const id = window.setTimeout(() => {
+      const token = storedToken();
+      if (token && hasScope(DRIVE_APPDATA)) syncCloud(token).catch(() => {});
+    }, 3000);
+    return () => window.clearTimeout(id);
+  }, [cloudOn, theme, prefs, carryOver, aiSaved]);
   const todayKeyNow = todayISO();
   useEffect(() => {
     if (!carryOver) return;
