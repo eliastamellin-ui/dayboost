@@ -46,31 +46,35 @@ export function ProgramEditor({ task, onChange }: { task: Task; onChange: (patch
     <section className="detail-section">
       <div className="detail-section-head">
         <h3>Programme de la semaine</h3>
-        <span className="muted small">{planned} séance{planned > 1 ? 's' : ''}</span>
+        <span className="muted small">{planned} activité{planned > 1 ? 's' : ''}</span>
       </div>
       <ul className="prog-days">
         {WEEKDAYS.map((name, i) => {
           const sessions = plannedOn(task, i);
           const isOpen = open === i;
           return (
-            <li key={name} className={isOpen ? 'open' : ''}>
+            <li key={name} className={`${isOpen ? 'open' : ''} ${sessions.length ? '' : 'rest'}`}>
               <button type="button" className="prog-day" aria-expanded={isOpen} onClick={() => { setOpen(isOpen ? null : i); setDraft(''); }}>
-                <span className="prog-name">{name}</span>
-                <span className="prog-slots">
-                  {sessions.map(({ step, when }) => (
-                    <span key={step.id} className={`prog-slot ${toneClass(task, step.id)}`}>
-                      <Glyph path={ICON_PATHS[sessionIcon(task, step.title)]} />
-                      <span className="prog-label">{step.title || 'Sans nom'}</span>
-                      {when && <span className="prog-when">{whenLabel(when)}</span>}
-                    </span>
-                  ))}
-                  {sessions.length === 0 && <span className="prog-slot prog-rest"><span className="prog-label">Repos</span></span>}
+                <span className="prog-head">
+                  <span className="prog-name">{name}</span>
+                  <span className="prog-count">{sessions.length ? `${sessions.length} activité${sessions.length > 1 ? 's' : ''}` : 'Repos'}</span>
+                  <Glyph path={isOpen ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} size={16} width={2.4} />
                 </span>
-                <Glyph path={isOpen ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} size={16} width={2.4} />
+                {sessions.length > 0 && (
+                  <span className="prog-slots">
+                    {sessions.map(({ step, when }) => (
+                      <span key={step.id} className={`prog-slot ${toneClass(task, step.id)}`}>
+                        <Glyph path={ICON_PATHS[sessionIcon(task, step.title)]} size={18} />
+                        <span className="prog-label">{step.title || 'Sans nom'}</span>
+                        {when && <span className="prog-when">{whenLabel(when)}</span>}
+                      </span>
+                    ))}
+                  </span>
+                )}
               </button>
               {isOpen && (
                 <div className="prog-pick">
-                  <div className="row-gap" role="group" aria-label={`Séances du ${name.toLowerCase()}`}>
+                  <div className="row-gap" role="group" aria-label={`Activités du ${name.toLowerCase()}`}>
                     <button type="button" className="prog-choice prog-rest" aria-pressed={sessions.length === 0} onClick={() => onChange({ program: withDay(i, []) })}>Repos</button>
                     {task.steps.map((s) => (
                       <button key={s.id} type="button" className={`prog-choice ${toneClass(task, s.id)}`} aria-pressed={sessions.some((x) => x.step.id === s.id)} onClick={() => toggle(i, s.id)}>
@@ -85,7 +89,7 @@ export function ProgramEditor({ task, onChange }: { task: Task; onChange: (patch
                           <span className="prog-label">{step.title || 'Sans nom'}</span>
                           <select
                             value={whenIsTime(when) ? 'heure' : (when ?? '')}
-                            aria-label={`Moment de la séance : ${step.title}`}
+                            aria-label={`Moment de l'activité : ${step.title}`}
                             onChange={(e) => setWhen(i, step.id, e.target.value === 'heure' ? '18:00' : e.target.value || undefined)}
                           >
                             <option value="">Dans la journée</option>
@@ -93,14 +97,14 @@ export function ProgramEditor({ task, onChange }: { task: Task; onChange: (patch
                             <option value="heure">Heure précise</option>
                           </select>
                           {whenIsTime(when) && (
-                            <input type="time" value={when} aria-label={`Heure de la séance : ${step.title}`} onChange={(e) => e.target.value && setWhen(i, step.id, e.target.value)} />
+                            <input type="time" value={when} aria-label={`Heure de l'activité : ${step.title}`} onChange={(e) => e.target.value && setWhen(i, step.id, e.target.value)} />
                           )}
                         </li>
                       ))}
                     </ul>
                   )}
                   <form className="step-add" onSubmit={(e) => { e.preventDefault(); add(i); }}>
-                    <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Autre séance…" aria-label={`Nouvelle séance pour ${name.toLowerCase()}`} />
+                    <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Autre activité…" aria-label={`Nouvelle activité pour ${name.toLowerCase()}`} />
                     <button type="submit" className="btn">Ajouter</button>
                   </form>
                 </div>
@@ -109,7 +113,7 @@ export function ProgramEditor({ task, onChange }: { task: Task; onChange: (patch
           );
         })}
       </ul>
-      <p className="muted small">Tu peux choisir plusieurs séances le même jour. Elles s'affichent dans Ma journée. Tout repart à zéro le lundi, même si tu en as raté une.</p>
+      <p className="muted small">Tu peux choisir plusieurs activités le même jour. Elles s'affichent dans Ma journée. Tout repart à zéro le lundi, même si tu en as raté une.</p>
     </section>
   );
 }
@@ -133,7 +137,7 @@ export function ProgramWeekCard({ task, onOpen, onMark }: { task: Task; onOpen: 
         ? `Aujourd'hui : ${names(left)}.`
         : next
           ? `${next.name} : ${names(next.sessions.filter((s) => s.state === 'prevue'))}.`
-          : 'Plus de séance cette semaine. Tout repart lundi.';
+          : "Plus d'activité cette semaine. Tout repart lundi.";
   return (
     <section className="hero-card prog-card" aria-label={`Programme de la semaine : ${task.title}`}>
       <div className="detail-section-head">

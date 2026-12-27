@@ -444,7 +444,7 @@ export function TaskDetail({
 
         <section className="detail-section">
           <div className="detail-section-head">
-            <h3>{t.program ? 'Tes séances' : 'Étapes'}</h3>
+            <h3>{t.program ? 'Tes activités' : 'Étapes'}</h3>
             {!t.program && p.total > 0 && <span className="muted">{p.done} sur {p.total}</span>}
           </div>
           {!t.program && p.total > 0 && (
@@ -489,7 +489,7 @@ export function TaskDetail({
             }}
           >
             <label className="sr-only" htmlFor="new-step">Nouvelle étape</label>
-            <input id="new-step" value={newStep} onChange={(e) => setNewStep(e.target.value)} placeholder={t.program ? 'Ajouter une séance…' : 'Ajouter une étape…'} />
+            <input id="new-step" value={newStep} onChange={(e) => setNewStep(e.target.value)} placeholder={t.program ? 'Ajouter une activité…' : 'Ajouter une étape…'} />
             <button type="submit" className="btn">Ajouter</button>
           </form>
         </section>

@@ -114,7 +114,7 @@ function taskSub(t: Task) {
   if (t.session?.when && !whenIsTime(t.session.when)) parts.push(whenLabel(t.session.when));
   if (t.session) parts.push(t.session.of);
   const p = progress(t);
-  if (p.total) parts.push(`${p.done}/${p.total} ${t.program ? 'séances' : 'étapes'}`);
+  if (p.total) parts.push(`${p.done}/${p.total} ${t.program ? 'activités' : 'étapes'}`);
   if (t.category) parts.push(t.category);
   if (t.source) parts.push('Google Tasks');
   if (t.repeat) parts.push(`↻ ${REPEAT_LABEL[t.repeat].toLowerCase()}`);
