@@ -3,12 +3,16 @@ import { BoxPill, type Box } from './BoxPill';
 import { useEffect, useRef, useState } from 'react';
 import type { CalEvent, Status, Task } from '../lib/types';
 import { eventBadge, eventDay, eventLastDay, eventSpan, eventSub, PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateLabel, lateSince, progress, statusTone, toneOf, type Row, type Tone } from '../lib/logic';
+import { PROGRAM_LABEL } from '../lib/program';
 import { shortDate, todayISO } from '../lib/dates';
 import { TaskIcon, taskIconId } from './TaskIcon';
 
 export function Pill({ tone, label }: { tone: Tone; label: string }) {
   return <span className={`pill tone-${tone}`}>{label}</span>;
 }
+
+/** Une séance de programme est faite ou pas. */
+const SESSION_CHOICES: Status[] = ['a_faire', 'fait'];
 
 function StatusCell({ task, onStatus }: { task: Task; onStatus: (s: Status) => void }) {
   const [open, setOpen] = useState(false);
@@ -40,7 +44,7 @@ function StatusCell({ task, onStatus }: { task: Task; onStatus: (s: Status) => v
       </button>
       {open && (
         <div className="status-menu" role="menu" onClick={(e) => e.stopPropagation()}>
-          {STATUS_CHOICES.map((s) => (
+          {(task.session ? SESSION_CHOICES : STATUS_CHOICES).map((s) => (
             <button
               key={s}
               type="button"
@@ -107,11 +111,13 @@ function useLongPress(onLongPress: (id: string) => void) {
 function taskSub(t: Task) {
   const parts: string[] = [];
   if (t.time) parts.push(t.time);
+  if (t.session) parts.push(t.session.of);
   const p = progress(t);
-  if (p.total) parts.push(`${p.done}/${p.total} étapes`);
+  if (p.total) parts.push(`${p.done}/${p.total} ${t.program ? 'séances' : 'étapes'}`);
   if (t.category) parts.push(t.category);
   if (t.source) parts.push('Google Tasks');
   if (t.repeat) parts.push(`↻ ${REPEAT_LABEL[t.repeat].toLowerCase()}`);
+  if (t.program) parts.push(`↻ ${PROGRAM_LABEL.toLowerCase()}`);
   return parts.join(' · ');
 }
 
@@ -152,7 +158,7 @@ export function Board({
   const dayCol = !!onDayDone;
   const today = todayISO();
   const [collapsed, setCollapsed] = useState(false);
-  const taskIds = rows.flatMap((r) => (r.kind === 'task' ? [r.task.id] : []));
+  const taskIds = rows.flatMap((r) => (r.kind === 'task' && !r.task.session ? [r.task.id] : []));
   const allOn = taskIds.length > 0 && taskIds.every((id) => selected.has(id));
   const someOn = taskIds.some((id) => selected.has(id));
   const selecting = selected.size > 0;
@@ -160,7 +166,7 @@ export function Board({
   /** Toucher une tâche : en mode sélection sur téléphone, on l'ajoute ou la retire ; sinon on ouvre sa fiche. */
   const activate = (t: Task) => {
     if (press.consume()) return;
-    if (selecting && isPhone()) onSelect([t.id], !selected.has(t.id));
+    if (selecting && isPhone() && !t.session) onSelect([t.id], !selected.has(t.id));
     else onOpenTask(t);
   };
   return (
@@ -226,14 +232,17 @@ export function Board({
                 <span role="cell" className="cell col-wide muted">Agenda</span>
               </div>
             ) : (
-              <div className={`board-row selectable clickable ${dayCol ? 'with-day' : ''} ${selected.has(r.task.id) ? 'is-selected' : ''}`} role="row" key={r.task.id} onClick={() => activate(r.task)} {...press.bind(r.task.id)}>
+              <div className={`board-row selectable clickable ${dayCol ? 'with-day' : ''} ${selected.has(r.task.id) && !r.task.session ? 'is-selected' : ''}`} role="row" key={r.task.id} onClick={() => activate(r.task)} {...(r.task.session ? {} : press.bind(r.task.id))}>
                 <span role="cell" className="cell-check" onClick={(e) => e.stopPropagation()}>
-                  <input
-                    type="checkbox"
-                    checked={selected.has(r.task.id)}
-                    onChange={(e) => onSelect([r.task.id], e.target.checked)}
-                    aria-label={`Sélectionner : ${r.task.title}`}
-                  />
+                  {/* Pas de sélection sur une séance : la supprimer supprimerait tout le programme. */}
+                  {!r.task.session && (
+                    <input
+                      type="checkbox"
+                      checked={selected.has(r.task.id)}
+                      onChange={(e) => onSelect([r.task.id], e.target.checked)}
+                      aria-label={`Sélectionner : ${r.task.title}`}
+                    />
+                  )}
                 </span>
                 <span role="cell" className="cell-sun" onClick={(e) => e.stopPropagation()}>
                   {r.task.status !== 'fait' || r.task.focus === today ? (
@@ -253,7 +262,7 @@ export function Board({
                   ) : null}
                 </span>
                 <button type="button" className="cell-title" role="cell" aria-pressed={selecting && isPhone() ? selected.has(r.task.id) : undefined}>
-                  <TaskIcon id={taskIconId(r.task)} checked={selected.has(r.task.id)} />
+                  <TaskIcon id={taskIconId(r.task)} checked={selected.has(r.task.id) && !r.task.session} />
                   <span className="txt">
                     <span className={`t ${r.task.status === 'fait' ? 'done' : ''} ${dayCol && r.task.dayDone === today ? 'day-done' : ''}`}>{r.task.title}</span>
                     <span className="s">
@@ -265,7 +274,7 @@ export function Board({
                 </button>
                 {dayCol && (
                   <span role="cell" className="cell-day" onClick={(e) => e.stopPropagation()}>
-                    {r.task.status !== 'fait' && (
+                    {r.task.status !== 'fait' && !r.task.session && (
                       <button
                         type="button"
                         className={`day-btn ${r.task.dayDone === today ? 'on' : ''}`}

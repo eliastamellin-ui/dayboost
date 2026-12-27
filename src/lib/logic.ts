@@ -1,4 +1,5 @@
 import type { CalEvent, Priority, Status, Task } from './types';
+import { programProgress, sessionOn } from './program';
 import { addDays, dayMonth, daysBetween, fromISODate, longDate, timeOf, toISODate, todayISO } from './dates';
 
 export const STATUS_LABEL: Record<Status, string> = {
@@ -36,11 +37,13 @@ export const TONE_LABEL_DEFAULT: Record<Tone, string> = {
 };
 
 export function lateSteps(t: Task, today = todayISO()) {
+  if (t.program) return [];
   return t.steps.filter((s) => !s.done && s.date && s.date < today);
 }
 
 export function isLate(t: Task, today = todayISO()): boolean {
-  if (t.status === 'fait') return false;
+  // Une séance ratée ne met pas en retard : la semaine suivante repart à zéro.
+  if (t.status === 'fait' || t.program || t.session) return false;
   if (t.date && t.date < today) return true;
   if (t.deadline && t.deadline < today) return true;
   return lateSteps(t, today).length > 0;
@@ -72,6 +75,10 @@ export function labelOf(t: Task): string {
 }
 
 export function progress(t: Task) {
+  if (t.program) {
+    const w = programProgress(t);
+    return { ...w, ratio: w.total ? w.done / w.total : 0 };
+  }
   const total = t.steps.length;
   const done = t.steps.filter((s) => s.done).length;
   return { total, done, ratio: total ? done / total : t.status === 'fait' ? 1 : 0 };
@@ -176,7 +183,9 @@ export interface Group {
 }
 
 /** Répartit tâches et rendez-vous dans les groupes de « Ma journée » (chaque tâche dans un seul groupe). */
-export function dayGroups(tasks: Task[], events: CalEvent[], today = todayISO()): Group[] {
+export function dayGroups(all: Task[], events: CalEvent[], today = todayISO()): Group[] {
+  // Un programme de la semaine est représenté par la séance du jour (les jours de repos, il reste dans sa carte).
+  const tasks = all.flatMap((t) => (t.program ? (sessionOn(t, today) ?? (t.focus === today ? t : [])) : t));
   const used = new Set<string>();
   const take = (pred: (t: Task) => boolean) =>
     tasks.filter((t) => !used.has(t.id) && pred(t)).map((t) => {
@@ -218,7 +227,7 @@ export function dayGroups(tasks: Task[], events: CalEvent[], today = todayISO())
   });
 
   const long = take((t) => t.status !== 'fait' && (!!t.deadline || (!!t.date && daysBetween(today, t.date) > 7)));
-  const undated = take((t) => t.status !== 'fait' && !t.date && !t.deadline);
+  const undated = take((t) => t.status !== 'fait' && !t.date && !t.deadline && !t.program);
 
   const asRows = (ts: Task[]) => ts.map((task) => ({ kind: 'task' as const, task }));
   return [

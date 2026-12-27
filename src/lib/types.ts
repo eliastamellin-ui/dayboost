@@ -36,6 +36,10 @@ export interface Task {
   myLinks?: TaskLink[];
   /** Répétition : la tâche suivante est recréée quand celle-ci passe en Terminé */
   repeat?: Repeat;
+  /** Programme de la semaine : une séance (étape) par jour. Remplace la répétition et les dates */
+  program?: Program;
+  /** Seulement à l'affichage : cette ligne est la séance d'un jour, tirée d'un programme (voir lib/program.ts) */
+  session?: { day: string; of: string };
   /** Id de la tâche suivante déjà créée (évite d'en créer deux) */
   nextId?: string;
   /** Icône choisie à la main (sinon choisie d'après le titre et la catégorie) */
@@ -49,6 +53,17 @@ export interface Task {
 }
 
 export type Repeat = 'jour' | 'semaine' | '2semaines' | 'mois' | '3mois' | '6mois' | 'an';
+
+export interface Program {
+  /** Id de l'étape prévue chaque jour, du lundi au dimanche (null = repos) */
+  days: (string | null)[];
+  /** Séances faites : date (YYYY-MM-DD) → id de l'étape */
+  done: Record<string, string>;
+  /** Jour où le programme a commencé */
+  since: string;
+  /** Dates de la tâche avant le programme, rendues si on le quitte */
+  before?: { date?: string; deadline?: string };
+}
 
 export interface TaskLink {
   url: string;
