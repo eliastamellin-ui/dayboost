@@ -5,6 +5,8 @@ import { gmailIdOf, taskForThread, taskThreadId } from './lib/links';
 import { calendarTemplateUrl, type Suggestion } from './lib/suggest';
 import { useGoogle } from './lib/useGoogle';
 import { dayGroups, dayProgress, eventCovers, type Row } from './lib/logic';
+import { markSession, programOn, sessionOn } from './lib/program';
+import { ProgramWeekCard } from './components/Program';
 import { addDays, daysBetween, fromISODate, longDate, shortDate, timeOf, toISODate, todayISO } from './lib/dates';
 import { Board, Pill } from './components/Board';
 import { QuickAdd } from './components/QuickAdd';
@@ -644,7 +646,12 @@ export default function App() {
     setOpenTaskId(t.id);
   };
 
-  const setStatus = (t: Task, s: Status) => upsert({ ...t, status: s });
+  // Une séance de programme se coche pour son jour ; la tâche du programme, elle, reste ouverte.
+  const setSession = (id: string, day: string, on: boolean) => {
+    const parent = tasks.find((x) => x.id === id);
+    if (parent) patchMany(new Map([[id, markSession(parent, day, on)]]));
+  };
+  const setStatus = (t: Task, s: Status) => (t.session ? setSession(t.id, t.session.day, s === 'fait') : upsert({ ...t, status: s }));
   // Après un ajout : soit on ouvre la fiche tout de suite, soit un bandeau propose de l'ouvrir pendant quelques secondes.
   const [justAdded, setJustAdded] = useState<Task | null>(null);
   useEffect(() => {
@@ -763,7 +770,7 @@ export default function App() {
   useEffect(() => {
     if (!carryOver) return;
     const patches = new Map<string, Partial<Task>>();
-    for (const t of tasks) if (t.focus && t.focus < todayKeyNow && t.status !== 'fait') patches.set(t.id, { focus: todayKeyNow });
+    for (const t of tasks) if (t.focus && t.focus < todayKeyNow && !t.program && t.status !== 'fait') patches.set(t.id, { focus: todayKeyNow });
     if (patches.size) patchMany(patches);
   }, [carryOver, tasks, patchMany, todayKeyNow]);
   // Planning du jour : la tâche a focus = aujourd'hui.
@@ -848,6 +855,7 @@ export default function App() {
   let content: React.ReactNode;
   if (view === 'jour') {
     const todayGroup = groups.find((x) => x.id === 'jour')!;
+    const programs = tasks.filter((t) => programOn(t) && t.steps.some((s) => t.program!.days.includes(s.id)));
     const planGroup = groups.find((x) => x.id === 'planning')!;
     content = (
       <>
@@ -872,6 +880,13 @@ export default function App() {
           nextEvent={nextEvent}
           mailCount={g.connected ? followUps.length : 0}
         />
+        {programs.length > 0 && (
+          <div className="hero">
+            {programs.map((t) => (
+              <ProgramWeekCard key={t.id} task={t} onOpen={() => setOpenTaskId(t.id)} onMark={(day, on) => setSession(t.id, day, on)} />
+            ))}
+          </div>
+        )}
         {hasSamples && (
           <p className="banner">
             Ce sont des tâches d'exemple pour découvrir l'app.{' '}
@@ -1026,7 +1041,7 @@ export default function App() {
         {days.map((d, i) => {
           const rows: Row[] = [
             ...g.events.filter((e) => eventCovers(e, d)).map((event) => ({ kind: 'event' as const, event, day: d })),
-            ...tasks.filter((t) => t.date === d || t.deadline === d).map((task) => ({ kind: 'task' as const, task })),
+            ...tasks.flatMap((t) => (t.program ? (sessionOn(t, d) ?? []) : t.date === d || t.deadline === d ? t : [])).map((task) => ({ kind: 'task' as const, task })),
           ];
           if (rows.length === 0 && i > 0) return null;
           return <Board key={d} title={longDate(fromISODate(d))} color={i === 0 ? 'var(--c-event)' : 'var(--c-week)'} rows={rows} {...boardProps} empty="Journée libre." />;

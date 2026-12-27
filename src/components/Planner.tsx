@@ -12,7 +12,7 @@ export function Planner({ tasks, onSave, onClose }: { tasks: Task[]; onSave: (id
 
   const sections = useMemo(() => {
     const open = tasks.filter((t) => t.status !== 'fait');
-    const carried = open.filter((t) => t.focus && t.focus < today);
+    const carried = open.filter((t) => t.focus && t.focus < today && !t.program);
     const rest = open.map((t) => (t.focus === today ? { ...t, focus: undefined } : t)).filter((t) => !carried.some((c) => c.id === t.id));
     const groups = dayGroups(rest, []).filter((g) => g.id !== 'planning');
     return [

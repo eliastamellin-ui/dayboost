@@ -1,4 +1,5 @@
 import type { Task } from '../lib/types';
+import { sessionsDone } from '../lib/program';
 import { isLate, isLongTerm, lateSince } from '../lib/logic';
 import { addDays, daysBetween, shortDate, toISODate, todayISO } from '../lib/dates';
 import { Drawer } from './Detail';
@@ -11,7 +12,7 @@ export function WeekReview({ tasks, onOpen, onClose }: { tasks: Task[]; onOpen: 
   const in7 = toISODate(addDays(new Date(), 7));
   const day = (iso: string) => iso.slice(0, 10);
 
-  const done = tasks.filter((t) => t.status === 'fait' && t.doneAt && day(t.doneAt) >= from).sort((a, b) => b.doneAt!.localeCompare(a.doneAt!));
+  const done = [...tasks.filter((t) => t.status === 'fait' && t.doneAt && day(t.doneAt) >= from), ...tasks.flatMap((t) => sessionsDone(t, from))].sort((a, b) => b.doneAt!.localeCompare(a.doneAt!));
   const late = tasks
     .filter((t) => isLate(t, today) && !isLongTerm(t, today))
     .sort((a, b) => (lateSince(a, today) || today).localeCompare(lateSince(b, today) || today));
@@ -34,7 +35,7 @@ export function WeekReview({ tasks, onOpen, onClose }: { tasks: Task[]; onOpen: 
       ) : (
         <ul>
           {list.slice(0, 12).map((t) => (
-            <li key={t.id}>
+            <li key={t.id + (t.session?.day ?? '')}>
               <button type="button" onClick={() => onOpen(t)}>
                 <TaskIcon id={taskIconId(t)} checked={t.status === 'fait'} />
                 <span className="txt">

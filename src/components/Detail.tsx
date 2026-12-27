@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
-import type { CalEvent, Priority, Repeat, Status, Task, TaskLink } from '../lib/types';
+import { useEffect, useRef, useState } from 'react';
+import type { CalEvent, Priority, Program, Repeat, Status, Task, TaskLink } from '../lib/types';
 import { REPEAT_CHOICES, REPEAT_LABEL, nextOccurrence } from '../lib/repeat';
 import { eventBadge, eventDay, eventWhen, PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateByStepOnly, lateSteps, progress, toneOf } from '../lib/logic';
+import { PROGRAM_LABEL, startProgram, stopProgram } from '../lib/program';
+import { ProgramEditor } from './Program';
 import { shortDate, todayISO } from '../lib/dates';
 import { newTask, uid } from '../lib/store';
 import { Pill } from './Board';
@@ -69,6 +71,14 @@ export function TaskDetail({
     const next = { ...t, ...patch };
     setT(next);
     onSave(next);
+  };
+
+  // Un programme quitté par erreur est retrouvé tel quel si on le remet avant de fermer la fiche.
+  const lastProgram = useRef<Program | undefined>(undefined);
+  const setRepeat = (v: Repeat | 'programme' | '') => {
+    if (v === 'programme') return update(startProgram(t, lastProgram.current));
+    if (t.program) lastProgram.current = t.program;
+    update({ ...(t.program ? stopProgram(t) : {}), repeat: v || undefined });
   };
 
   const p = progress(t);
@@ -225,6 +235,7 @@ export function TaskDetail({
               {t.focus === todayISO() ? '✓ Dans mon planning du jour' : '+ Planning du jour'}
             </button>
           )}
+          {t.program && <span className="chip">↻ {PROGRAM_LABEL}</span>}
           {t.repeat && <span className="chip">↻ {REPEAT_LABEL[t.repeat]}</span>}
           {t.source && <span className="chip">Importée de Google Tasks · {t.source.listTitle}</span>}
         </div>
@@ -247,18 +258,22 @@ export function TaskDetail({
               ))}
             </select>
           </label>
-          <label>
-            Jour prévu
-            <input type="date" value={t.date ?? ''} onChange={(e) => update({ date: e.target.value || undefined })} />
-          </label>
+          {!t.program && (
+            <label>
+              Jour prévu
+              <input type="date" value={t.date ?? ''} onChange={(e) => update({ date: e.target.value || undefined })} />
+            </label>
+          )}
           <label>
             Heure
             <input type="time" value={t.time ?? ''} onChange={(e) => update({ time: e.target.value || undefined })} />
           </label>
-          <label>
-            Deadline finale
-            <input type="date" value={t.deadline ?? ''} onChange={(e) => update({ deadline: e.target.value || undefined })} />
-          </label>
+          {!t.program && (
+            <label>
+              Deadline finale
+              <input type="date" value={t.deadline ?? ''} onChange={(e) => update({ deadline: e.target.value || undefined })} />
+            </label>
+          )}
           <label>
             Catégorie
             <input list="cats" value={t.category} onChange={(e) => update({ category: e.target.value })} placeholder="Perso, Pro…" />
@@ -266,20 +281,22 @@ export function TaskDetail({
           </label>
           <label className="span-2">
             Répéter
-            <select value={t.repeat ?? ''} onChange={(e) => update({ repeat: (e.target.value || undefined) as Repeat | undefined })}>
+            <select value={t.program ? 'programme' : (t.repeat ?? '')} onChange={(e) => setRepeat(e.target.value as Repeat | 'programme' | '')}>
               <option value="">Ne pas répéter</option>
               {REPEAT_CHOICES.map((r) => (
                 <option key={r} value={r}>{REPEAT_LABEL[r]}</option>
               ))}
+              <option value="programme">{PROGRAM_LABEL}</option>
             </select>
           </label>
         </div>
+        {t.program && <ProgramEditor key={t.id} task={t} onChange={update} />}
         {nextPreview && !t.nextId && (
           <p className="muted small">
             Quand tu la passes en Terminé, la suivante est créée pour le {(nextPreview.date || nextPreview.deadline)!.split('-').reverse().join('/')}, avec les mêmes étapes et liens.
           </p>
         )}
-        {t.nextId && <p className="muted small">La prochaine occurrence a déjà été créée.</p>}
+        {t.nextId && !t.program && <p className="muted small">La prochaine occurrence a déjà été créée.</p>}
 
         <section className="detail-section mail-sum">
           <h3>Email lié</h3>
@@ -427,35 +444,35 @@ export function TaskDetail({
 
         <section className="detail-section">
           <div className="detail-section-head">
-            <h3>Étapes</h3>
-            {p.total > 0 && <span className="muted">{p.done} sur {p.total}</span>}
+            <h3>{t.program ? 'Tes séances' : 'Étapes'}</h3>
+            {!t.program && p.total > 0 && <span className="muted">{p.done} sur {p.total}</span>}
           </div>
-          {p.total > 0 && (
+          {!t.program && p.total > 0 && (
             <div className="progress" aria-hidden="true"><span style={{ width: `${p.ratio * 100}%` }} /></div>
           )}
           {late.length > 0 && <p className="warn">{late.length} étape{late.length > 1 ? 's' : ''} en retard sur le planning.</p>}
           <ul className="steps">
             {t.steps.map((s) => (
-              <li key={s.id} className={s.done ? 'done' : ''}>
-                <input
+              <li key={s.id} className={s.done && !t.program ? 'done' : ''}>
+                {!t.program && <input
                   type="checkbox"
                   checked={s.done}
                   aria-label={`Étape faite : ${s.title}`}
                   onChange={() => update({ steps: t.steps.map((x) => (x.id === s.id ? { ...x, done: !x.done } : x)) })}
-                />
+                />}
                 <input
                   className="step-title"
                   value={s.title}
                   aria-label="Nom de l'étape"
                   onChange={(e) => update({ steps: t.steps.map((x) => (x.id === s.id ? { ...x, title: e.target.value } : x)) })}
                 />
-                <input
+                {!t.program && <input
                   type="date"
                   className={`step-date ${!s.done && s.date && late.includes(s) ? 'late' : ''}`}
                   value={s.date ?? ''}
                   aria-label="Date de l'étape"
                   onChange={(e) => update({ steps: t.steps.map((x) => (x.id === s.id ? { ...x, date: e.target.value || undefined } : x)) })}
-                />
+                />}
                 <button type="button" className="icon-btn" aria-label={`Supprimer l'étape ${s.title}`} onClick={() => update({ steps: t.steps.filter((x) => x.id !== s.id) })}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
                 </button>
@@ -472,7 +489,7 @@ export function TaskDetail({
             }}
           >
             <label className="sr-only" htmlFor="new-step">Nouvelle étape</label>
-            <input id="new-step" value={newStep} onChange={(e) => setNewStep(e.target.value)} placeholder="Ajouter une étape…" />
+            <input id="new-step" value={newStep} onChange={(e) => setNewStep(e.target.value)} placeholder={t.program ? 'Ajouter une séance…' : 'Ajouter une étape…'} />
             <button type="submit" className="btn">Ajouter</button>
           </form>
         </section>
