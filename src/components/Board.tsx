@@ -2,8 +2,8 @@ import { REPEAT_LABEL } from '../lib/repeat';
 import { BoxPill, type Box } from './BoxPill';
 import { useEffect, useRef, useState } from 'react';
 import type { CalEvent, Status, Task } from '../lib/types';
-import { eventBadge, eventDay, eventLastDay, eventSpan, eventSub, PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateLabel, lateSince, progress, statusTone, toneOf, type Row, type Tone } from '../lib/logic';
-import { PROGRAM_LABEL } from '../lib/program';
+import { eventBadge, eventDay, eventLastDay, eventSpan, eventSub, PRIORITY_LABEL, STATUS_CHOICES, STATUS_LABEL, isLate, labelOf, lateLabel, lateSince, progress, rowKey, statusTone, toneOf, type Row, type Tone } from '../lib/logic';
+import { PROGRAM_LABEL, whenIsTime, whenLabel } from '../lib/program';
 import { shortDate, todayISO } from '../lib/dates';
 import { TaskIcon, taskIconId } from './TaskIcon';
 
@@ -111,6 +111,7 @@ function useLongPress(onLongPress: (id: string) => void) {
 function taskSub(t: Task) {
   const parts: string[] = [];
   if (t.time) parts.push(t.time);
+  if (t.session?.when && !whenIsTime(t.session.when)) parts.push(whenLabel(t.session.when));
   if (t.session) parts.push(t.session.of);
   const p = progress(t);
   if (p.total) parts.push(`${p.done}/${p.total} ${t.program ? 'séances' : 'étapes'}`);
@@ -232,7 +233,7 @@ export function Board({
                 <span role="cell" className="cell col-wide muted">Agenda</span>
               </div>
             ) : (
-              <div className={`board-row selectable clickable ${dayCol ? 'with-day' : ''} ${selected.has(r.task.id) && !r.task.session ? 'is-selected' : ''}`} role="row" key={r.task.id} onClick={() => activate(r.task)} {...(r.task.session ? {} : press.bind(r.task.id))}>
+              <div className={`board-row selectable clickable ${dayCol ? 'with-day' : ''} ${selected.has(r.task.id) && !r.task.session ? 'is-selected' : ''}`} role="row" key={rowKey(r.task)} onClick={() => activate(r.task)} {...(r.task.session ? {} : press.bind(r.task.id))}>
                 <span role="cell" className="cell-check" onClick={(e) => e.stopPropagation()}>
                   {/* Pas de sélection sur une séance : la supprimer supprimerait tout le programme. */}
                   {!r.task.session && (

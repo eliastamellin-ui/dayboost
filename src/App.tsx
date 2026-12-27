@@ -5,7 +5,7 @@ import { gmailIdOf, taskForThread, taskThreadId } from './lib/links';
 import { calendarTemplateUrl, type Suggestion } from './lib/suggest';
 import { useGoogle } from './lib/useGoogle';
 import { dayGroups, dayProgress, eventCovers, type Row } from './lib/logic';
-import { markSession, programOn, sessionOn } from './lib/program';
+import { markSession, plannedOn, programOn, sessionsOn } from './lib/program';
 import { ProgramWeekCard } from './components/Program';
 import { addDays, daysBetween, fromISODate, longDate, shortDate, timeOf, toISODate, todayISO } from './lib/dates';
 import { Board, Pill } from './components/Board';
@@ -647,11 +647,11 @@ export default function App() {
   };
 
   // Une séance de programme se coche pour son jour ; la tâche du programme, elle, reste ouverte.
-  const setSession = (id: string, day: string, on: boolean) => {
+  const setSession = (id: string, day: string, step: string, on: boolean) => {
     const parent = tasks.find((x) => x.id === id);
-    if (parent) patchMany(new Map([[id, markSession(parent, day, on)]]));
+    if (parent) patchMany(new Map([[id, markSession(parent, day, step, on)]]));
   };
-  const setStatus = (t: Task, s: Status) => (t.session ? setSession(t.id, t.session.day, s === 'fait') : upsert({ ...t, status: s }));
+  const setStatus = (t: Task, s: Status) => (t.session ? setSession(t.id, t.session.day, t.session.step, s === 'fait') : upsert({ ...t, status: s }));
   // Après un ajout : soit on ouvre la fiche tout de suite, soit un bandeau propose de l'ouvrir pendant quelques secondes.
   const [justAdded, setJustAdded] = useState<Task | null>(null);
   useEffect(() => {
@@ -855,7 +855,7 @@ export default function App() {
   let content: React.ReactNode;
   if (view === 'jour') {
     const todayGroup = groups.find((x) => x.id === 'jour')!;
-    const programs = tasks.filter((t) => programOn(t) && t.steps.some((s) => t.program!.days.includes(s.id)));
+    const programs = tasks.filter((t) => programOn(t) && t.program!.days.some((_, i) => plannedOn(t, i).length > 0));
     const planGroup = groups.find((x) => x.id === 'planning')!;
     content = (
       <>
@@ -883,7 +883,7 @@ export default function App() {
         {programs.length > 0 && (
           <div className="hero">
             {programs.map((t) => (
-              <ProgramWeekCard key={t.id} task={t} onOpen={() => setOpenTaskId(t.id)} onMark={(day, on) => setSession(t.id, day, on)} />
+              <ProgramWeekCard key={t.id} task={t} onOpen={() => setOpenTaskId(t.id)} onMark={(day, step, on) => setSession(t.id, day, step, on)} />
             ))}
           </div>
         )}
@@ -1041,7 +1041,7 @@ export default function App() {
         {days.map((d, i) => {
           const rows: Row[] = [
             ...g.events.filter((e) => eventCovers(e, d)).map((event) => ({ kind: 'event' as const, event, day: d })),
-            ...tasks.flatMap((t) => (t.program ? (sessionOn(t, d) ?? []) : t.date === d || t.deadline === d ? t : [])).map((task) => ({ kind: 'task' as const, task })),
+            ...tasks.flatMap((t) => (t.program ? sessionsOn(t, d) : t.date === d || t.deadline === d ? t : [])).map((task) => ({ kind: 'task' as const, task })),
           ];
           if (rows.length === 0 && i > 0) return null;
           return <Board key={d} title={longDate(fromISODate(d))} color={i === 0 ? 'var(--c-event)' : 'var(--c-week)'} rows={rows} {...boardProps} empty="Journée libre." />;

@@ -1,3 +1,4 @@
+import { plannedOn } from './program';
 import { AI_KEY } from './ai';
 import { api, hasScope, mainEmail, signOut } from './google';
 import { AI_PREF, applyPrefs, localPrefs, mergePrefs, type Prefs } from './syncedPrefs';
@@ -186,7 +187,7 @@ async function identify(token: string): Promise<string> {
 }
 
 /** Même tâche saisie à la main sur deux appareils avant le compte : identique en tout point, on n'en garde qu'une. */
-const sameTask = (t: Task) => JSON.stringify([t.title.trim(), t.status, t.date, t.time, t.deadline, t.priority, t.category, t.notes, t.steps.map((s) => [s.title, s.done, s.date]), t.mail?.threadId, t.program?.days.map((id) => t.steps.findIndex((s) => s.id === id))]);
+const sameTask = (t: Task) => JSON.stringify([t.title.trim(), t.status, t.date, t.time, t.deadline, t.priority, t.category, t.notes, t.steps.map((s) => [s.title, s.done, s.date]), t.mail?.threadId, t.program?.days.map((_, i) => plannedOn(t, i).map((p) => [p.step.title, p.when]))]);
 
 /**
  * À appeler avec un jeton du compte principal avant de lire quoi que ce soit. Si les données d'ici sont celles d'un autre

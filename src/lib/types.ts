@@ -39,7 +39,7 @@ export interface Task {
   /** Programme de la semaine : une séance (étape) par jour. Remplace la répétition et les dates */
   program?: Program;
   /** Seulement à l'affichage : cette ligne est la séance d'un jour, tirée d'un programme (voir lib/program.ts) */
-  session?: { day: string; of: string };
+  session?: { day: string; of: string; step: string; when?: SessionWhen };
   /** Id de la tâche suivante déjà créée (évite d'en créer deux) */
   nextId?: string;
   /** Icône choisie à la main (sinon choisie d'après le titre et la catégorie) */
@@ -54,11 +54,20 @@ export interface Task {
 
 export type Repeat = 'jour' | 'semaine' | '2semaines' | 'mois' | '3mois' | '6mois' | 'an';
 
+/** Moment d'une séance : une partie de la journée, ou une heure précise (HH:MM) */
+export type SessionWhen = 'matin' | 'aprem' | 'soir' | (string & {});
+
+export interface ProgramSlot {
+  /** Id de l'étape */
+  step: string;
+  when?: SessionWhen;
+}
+
 export interface Program {
-  /** Id de l'étape prévue chaque jour, du lundi au dimanche (null = repos) */
-  days: (string | null)[];
-  /** Séances faites : date (YYYY-MM-DD) → id de l'étape */
-  done: Record<string, string>;
+  /** Séances de chaque jour, du lundi au dimanche. Ancien format (une seule par jour) : l'id de l'étape, ou null pour repos */
+  days: (ProgramSlot[] | string | null)[];
+  /** Séances faites : date (YYYY-MM-DD) → ids des étapes (ancien format : un seul id) */
+  done: Record<string, string[] | string>;
   /** Jour où le programme a commencé */
   since: string;
   /** Dates de la tâche avant le programme, rendues si on le quitte */
