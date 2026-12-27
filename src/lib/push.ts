@@ -1,4 +1,5 @@
-import { sessionOn } from './program';
+import { rowKey } from './logic';
+import { sessionsOn } from './program';
 import type { CalEvent, Task } from './types';
 import { addDays, fromISODate, toISODate } from './dates';
 
@@ -118,8 +119,8 @@ export function buildItems(tasks: Task[], events: CalEvent[], prefs = pushPrefs(
   const open = tasks.filter((t) => t.status !== 'fait' && !t.sample);
   for (let n = 0; n < 7; n++) {
     const day = toISODate(addDays(now, n));
-    // Programmes de la semaine : la séance de ce jour, si elle n'est pas déjà faite.
-    const dayTasks = open.flatMap((t) => (t.program ? (sessionOn(t, day) ?? []) : t)).filter((t) => t.status !== 'fait');
+    // Programmes de la semaine : les séances de ce jour pas encore faites.
+    const dayTasks = open.flatMap((t) => (t.program ? sessionsOn(t, day) : t)).filter((t) => t.status !== 'fait');
     if (prefs.morning) {
       const planned = dayTasks.filter((t) => t.date === day || t.deadline === day || t.focus === day);
       const late = n === 0 ? open.filter((t) => (t.date && t.date < day) || (t.deadline && t.deadline < day)) : [];
@@ -135,7 +136,7 @@ export function buildItems(tasks: Task[], events: CalEvent[], prefs = pushPrefs(
     }
     if (prefs.taskTime)
       for (const t of dayTasks)
-        if (t.date === day && t.time) items.push({ id: `t:${t.id}:${day}:${t.time}`, at: at(day, t.time), title: t.title, body: [`À ${t.time}`, t.category].filter(Boolean).join(' · '), tag: `t:${t.id}` });
+        if (t.date === day && t.time) items.push({ id: `t:${rowKey(t)}:${day}:${t.time}`, at: at(day, t.time), title: t.title, body: [`À ${t.time}`, t.category].filter(Boolean).join(' · '), tag: `t:${rowKey(t)}` });
   }
   if (prefs.events)
     for (const e of events) {

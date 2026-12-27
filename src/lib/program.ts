@@ -1,10 +1,10 @@
 import { addDays, fromISODate, toISODate, todayISO } from './dates';
 import { iconFor, type IconId } from './icons';
 import { uid } from './store';
-import type { Program, Step, Task } from './types';
+import type { Program, ProgramSlot, SessionWhen, Step, Task } from './types';
 
 /**
- * Programme de la semaine : chaque jour (lundi = 0) peut recevoir une séance, prise dans les étapes de la tâche.
+ * Programme de la semaine : chaque jour (lundi = 0) peut recevoir une ou plusieurs séances, prises dans les étapes de la tâche.
  * Les séances faites sont notées par date : chaque lundi, la semaine repart donc à zéro toute seule, et une séance
  * ratée ne met jamais la tâche en retard.
  */
@@ -19,9 +19,32 @@ export function weekDates(iso = todayISO()): string[] {
   return WEEKDAYS.map((_, i) => toISODate(addDays(monday, i)));
 }
 
-const stepOn = (t: Task, iso: string): Step | undefined => {
-  const id = t.program?.days[weekdayOf(iso)];
-  return id ? t.steps.find((s) => s.id === id) : undefined;
+export const WHEN_LABEL: Record<string, string> = { matin: 'Matin', aprem: 'Après-midi', soir: 'Soir' };
+export const whenIsTime = (w?: SessionWhen) => !!w && /^\d{2}:\d{2}$/.test(w);
+export const whenLabel = (w?: SessionWhen) => (w ? (WHEN_LABEL[w] ?? w) : '');
+const WHEN_SORT: Record<string, string> = { matin: '09:00', aprem: '14:00', soir: '19:00' };
+export const whenSort = (w?: SessionWhen) => (w ? (WHEN_SORT[w] ?? w) : '99:99');
+
+interface Planned {
+  step: Step;
+  when?: SessionWhen;
+}
+
+/** Séances prévues un jour de la semaine (0 = lundi), dans l'ordre de la journée. */
+export function plannedOn(t: Task, weekday: number): Planned[] {
+  const raw = t.program?.days[weekday];
+  const slots: ProgramSlot[] = typeof raw === 'string' ? [{ step: raw }] : (raw ?? []);
+  return slots
+    .flatMap(({ step, when }) => {
+      const s = t.steps.find((x) => x.id === step);
+      return s ? [{ step: s, when }] : [];
+    })
+    .sort((a, b) => whenSort(a.when).localeCompare(whenSort(b.when)));
+}
+
+const doneOn = (t: Task, day: string): string[] => {
+  const raw = t.program?.done[day];
+  return typeof raw === 'string' ? [raw] : (raw ?? []);
 };
 
 /** Un programme arrêté (tâche en Terminé) n'affiche plus de séances. */
@@ -33,7 +56,7 @@ export const sessionIcon = (t: Task, title: string): IconId => {
   return own === 'idee' ? t.icon || iconFor(t.title, t.category) : own;
 };
 
-const asSession = (t: Task, step: Step, day: string, done: boolean): Task => ({
+const asSession = (t: Task, { step, ...slot }: Planned, day: string, done: boolean): Task => ({
   ...t,
   title: step.title,
   icon: sessionIcon(t, step.title),
@@ -44,55 +67,61 @@ const asSession = (t: Task, step: Step, day: string, done: boolean): Task => ({
   program: undefined,
   dayDone: undefined,
   doneAt: undefined,
-  session: { day, of: t.title },
+  time: whenIsTime(slot.when) ? slot.when : slot.when ? undefined : t.time,
+  session: { day, of: t.title, step: step.id, when: slot.when },
 });
 
 /**
- * La séance prévue ce jour-là, sous forme de tâche à afficher. Elle garde l'id du programme (l'ouvrir ouvre sa fiche) :
- * ne jamais l'enregistrer telle quelle, passer par `markSession`.
+ * Les séances prévues ce jour-là, sous forme de tâches à afficher. Elles gardent l'id du programme (les ouvrir ouvre sa
+ * fiche) : ne jamais les enregistrer telles quelles, passer par `markSession`.
  */
-export function sessionOn(t: Task, day: string): Task | undefined {
-  const step = programOn(t) ? stepOn(t, day) : undefined;
-  return step && asSession(t, step, day, t.program!.done[day] === step.id);
-}
+export const sessionsOn = (t: Task, day: string): Task[] =>
+  programOn(t) ? plannedOn(t, weekdayOf(day)).map((p) => asSession(t, p, day, doneOn(t, day).includes(p.step.id))) : [];
 
 /** Séances faites depuis cette date, pour le bilan. */
 export const sessionsDone = (t: Task, from: string): Task[] =>
-  Object.entries(t.program?.done ?? {}).flatMap(([day, id]) => {
-    const step = day >= from ? t.steps.find((s) => s.id === id) : undefined;
-    return step ? [{ ...asSession(t, step, day, true), doneAt: `${day}T12:00:00` }] : [];
-  });
+  Object.keys(t.program?.done ?? {})
+    .filter((day) => day >= from)
+    .flatMap((day) =>
+      doneOn(t, day).flatMap((id) => {
+        const step = t.steps.find((s) => s.id === id);
+        return step ? [{ ...asSession(t, { step }, day, true), doneAt: `${day}T12:00:00` }] : [];
+      }),
+    );
 
 /** Note une séance faite (ou pas). Les séances de plus de 60 jours sont oubliées. */
-export function markSession(t: Task, day: string, on: boolean): Partial<Task> {
-  const step = stepOn(t, day);
-  if (!t.program || !step) return {};
+export function markSession(t: Task, day: string, stepId: string, on: boolean): Partial<Task> {
+  if (!t.program) return {};
   const limit = toISODate(addDays(new Date(), -60));
   const done = Object.fromEntries(Object.entries(t.program.done).filter(([d]) => d >= limit && d !== day));
-  if (on) done[day] = step.id;
+  const ids = [...doneOn(t, day).filter((id) => id !== stepId), ...(on ? [stepId] : [])];
+  if (ids.length) done[day] = ids;
   return { program: { ...t.program, done } };
 }
 
 /** `avant` : jour déjà passé quand le programme a été créé, il ne compte pas comme raté. */
-export type DayState = 'faite' | 'ratee' | 'prevue' | 'avant' | 'repos';
+export type SessionState = 'faite' | 'ratee' | 'prevue' | 'avant';
 export interface ProgramDay {
   day: string;
   name: string;
-  step?: Step;
-  state: DayState;
+  /** Vide : repos */
+  sessions: (Planned & { state: SessionState })[];
 }
 
 export function programWeek(t: Task, today = todayISO()): ProgramDay[] {
-  return weekDates(today).map((day, i) => {
-    const step = stepOn(t, day);
-    const state: DayState = !step ? 'repos' : t.program!.done[day] === step.id ? 'faite' : day >= today ? 'prevue' : day < t.program!.since ? 'avant' : 'ratee';
-    return { day, name: WEEKDAYS[i], step, state };
-  });
+  return weekDates(today).map((day, i) => ({
+    day,
+    name: WEEKDAYS[i],
+    sessions: plannedOn(t, i).map((p) => ({
+      ...p,
+      state: doneOn(t, day).includes(p.step.id) ? 'faite' : day >= today ? 'prevue' : day < t.program!.since ? 'avant' : 'ratee',
+    })),
+  }));
 }
 
 export function programProgress(t: Task, today = todayISO()) {
-  const counted = programWeek(t, today).filter((d) => d.step && d.state !== 'avant');
-  return { total: counted.length, done: counted.filter((d) => d.state === 'faite').length };
+  const counted = programWeek(t, today).flatMap((d) => d.sessions).filter((s) => s.state !== 'avant');
+  return { total: counted.length, done: counted.filter((s) => s.state === 'faite').length };
 }
 
 /** Passe une tâche en programme. Ses étapes deviennent les séances ; sans étape, la tâche elle-même en est une. */

@@ -1,6 +1,6 @@
 import type { Task } from '../lib/types';
 import { sessionsDone } from '../lib/program';
-import { isLate, isLongTerm, lateSince } from '../lib/logic';
+import { isLate, isLongTerm, lateSince, rowKey } from '../lib/logic';
 import { addDays, daysBetween, shortDate, toISODate, todayISO } from '../lib/dates';
 import { Drawer } from './Detail';
 import { TaskIcon, taskIconId } from './TaskIcon';
@@ -35,7 +35,7 @@ export function WeekReview({ tasks, onOpen, onClose }: { tasks: Task[]; onOpen: 
       ) : (
         <ul>
           {list.slice(0, 12).map((t) => (
-            <li key={t.id + (t.session?.day ?? '')}>
+            <li key={rowKey(t)}>
               <button type="button" onClick={() => onOpen(t)}>
                 <TaskIcon id={taskIconId(t)} checked={t.status === 'fait'} />
                 <span className="txt">

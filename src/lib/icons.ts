@@ -4,7 +4,7 @@
  */
 export type IconId =
   | 'banque' | 'maison' | 'outil' | 'facture' | 'reunion' | 'papiers' | 'email' | 'appel'
-  | 'voiture' | 'courses' | 'sport' | 'boxe' | 'sante' | 'cadeau' | 'voyage' | 'idee' | 'lecture'
+  | 'voiture' | 'courses' | 'sport' | 'boxe' | 'eau' | 'sante' | 'cadeau' | 'voyage' | 'idee' | 'lecture'
   | 'travail' | 'agenda' | 'famille' | 'ecole' | 'repas' | 'cafe' | 'animal' | 'jardin'
   | 'linge' | 'menage' | 'colis' | 'cle' | 'paiement' | 'medicaments' | 'transport' | 'message'
   | 'musique' | 'photo' | 'code' | 'dossier' | 'objectif' | 'important' | 'delai' | 'repos';
@@ -21,6 +21,7 @@ export const ICON_PATHS: Record<IconId, string> = {
   voiture: 'M5.5 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0M14.5 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0M5.5 17H3v-5l2-5h14l2 5v5h-2.5M9.5 17h5M3 12h18',
   courses: 'M3 4h2.5l2.2 11h10.8l2-8H6.3M8 20.5a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 0 0-2.4 0M16 20.5a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 0 0-2.4 0',
   boxe: 'M8 16v-2.2A5 5 0 0 1 5.5 9.5V8A4.5 4.5 0 0 1 10 3.5h4.5A4.5 4.5 0 0 1 19 8v3.5a5 5 0 0 1-2 4V16M8 16h9v4.5H8zM5.5 10H11a2 2 0 0 0 0-4',
+  eau: 'M2 7c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2M2 12c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2M2 17c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2',
   sport: 'M6.5 6.5v11M3.5 9v6M17.5 6.5v11M20.5 9v6M6.5 12h11',
   sante: 'M12 20s-8-4.6-8-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 2.5C20 15.4 12 20 12 20z',
   cadeau: 'M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C10.5 4 7 3.5 7 5.8 7 7 12 7 12 7zM12 7c1.5-3 5-3.5 5-1.2C17 7 12 7 12 7z',
@@ -66,6 +67,7 @@ export const ICON_LABEL: Record<IconId, string> = {
   voiture: 'Voiture',
   courses: 'Courses',
   boxe: 'Boxe',
+  eau: 'Surf et natation',
   sport: 'Sport',
   sante: 'Santé',
   cadeau: 'Cadeau',
@@ -113,7 +115,8 @@ const RULES: [IconId, string[]][] = [
   ['medicaments', ['pharmacie', 'medicament', 'ordonnance', 'vaccin', 'pilule']],
   ['sante', ['medecin', 'docteur', 'dentiste', 'sante', 'kine', 'hopital', 'mutuelle', 'analyse']],
   ['boxe', ['boxe', 'boxing', 'mma', 'kickboxing']],
-  ['sport', ['sport', 'salle', 'course a pied', 'courir', 'running', 'yoga', 'velo', 'piscine', 'muscu', 'foot', 'tennis']],
+  ['eau', ['surf', 'natation', 'nager', 'piscine', 'plongee', 'aquagym']],
+  ['sport', ['sport', 'salle', 'course a pied', 'courir', 'running', 'yoga', 'velo', 'muscu', 'foot', 'tennis']],
   ['courses', ['courses', 'acheter', 'supermarche', 'commander', 'commande', 'marche', 'achat']],
   ['cadeau', ['cadeau', 'anniversaire', 'anniv', 'fete', 'noel', 'mariage']],
   ['voyage', ['voyage', 'vacances', 'billet', 'avion', 'vol', 'hotel', 'reserver', 'valise', 'week-end']],

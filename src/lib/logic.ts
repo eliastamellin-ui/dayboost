@@ -1,5 +1,5 @@
 import type { CalEvent, Priority, Status, Task } from './types';
-import { programProgress, sessionOn } from './program';
+import { programProgress, sessionsOn, whenSort } from './program';
 import { addDays, dayMonth, daysBetween, fromISODate, longDate, timeOf, toISODate, todayISO } from './dates';
 
 export const STATUS_LABEL: Record<Status, string> = {
@@ -173,7 +173,10 @@ export function eventWhen(e: CalEvent): string {
 }
 
 const sortKey = (r: Row) =>
-  r.kind === 'event' ? (r.event.allDay || (r.day && r.day !== eventDay(r.event)) ? '00:00' : timeOf(r.event.start)) : r.task.time || '99:99';
+  r.kind === 'event' ? (r.event.allDay || (r.day && r.day !== eventDay(r.event)) ? '00:00' : timeOf(r.event.start)) : r.task.time || whenSort(r.task.session?.when);
+
+/** Clé d'une ligne : plusieurs séances d'un même programme partagent son id. */
+export const rowKey = (t: Task) => (t.session ? `${t.id}:${t.session.day}:${t.session.step}` : t.id);
 
 export interface Group {
   id: string;
@@ -184,12 +187,16 @@ export interface Group {
 
 /** Répartit tâches et rendez-vous dans les groupes de « Ma journée » (chaque tâche dans un seul groupe). */
 export function dayGroups(all: Task[], events: CalEvent[], today = todayISO()): Group[] {
-  // Un programme de la semaine est représenté par la séance du jour (les jours de repos, il reste dans sa carte).
-  const tasks = all.flatMap((t) => (t.program ? (sessionOn(t, today) ?? (t.focus === today ? t : [])) : t));
+  // Un programme de la semaine est représenté par les séances du jour (les jours de repos, il reste dans sa carte).
+  const tasks = all.flatMap((t) => {
+    if (!t.program) return t;
+    const sessions = sessionsOn(t, today);
+    return sessions.length || t.focus !== today ? sessions : t;
+  });
   const used = new Set<string>();
   const take = (pred: (t: Task) => boolean) =>
-    tasks.filter((t) => !used.has(t.id) && pred(t)).map((t) => {
-      used.add(t.id);
+    tasks.filter((t) => !used.has(rowKey(t)) && pred(t)).map((t) => {
+      used.add(rowKey(t));
       return t;
     });
 
@@ -199,7 +206,7 @@ export function dayGroups(all: Task[], events: CalEvent[], today = todayISO()): 
   const planned = tasks.filter((t) => t.focus === today).sort(
     (a, b) =>
       Number(a.status === 'fait') - Number(b.status === 'fait') ||
-      (a.time || '99').localeCompare(b.time || '99') ||
+      (a.time || whenSort(a.session?.when)).localeCompare(b.time || whenSort(b.session?.when)) ||
       (PRIO[a.priority ?? ''] ?? 3) - (PRIO[b.priority ?? ''] ?? 3),
   );
 
